@@ -225,7 +225,8 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
       g.style.setProperty("--dl", (-R() * 5).toFixed(1) + "s");
     }
 
-    const cp = el("g", { transform: "translate(1490,120)" }, svgEl);
+    // Sits low enough to clear the floating "Menu" button in the top-right corner.
+    const cp = el("g", { transform: "translate(1490,165)" }, svgEl);
     el("circle", { r: 52, fill: "#FFFFFF", "fill-opacity": 0.25, stroke: "#FFFFFF", "stroke-width": 1.5 }, cp);
     el("path", { d: "M0,-48 L8,0 L0,48 L-8,0Z", fill: "#0E2A3B", opacity: 0.8 }, cp);
     el("path", { d: "M0,-48 L8,0 L-8,0Z", fill: "#FFC83D" }, cp);
