@@ -4,6 +4,8 @@ import { industryStyle } from "./data/industries.js";
 import Icon from "./components/Icon.jsx";
 import SeaChart from "./components/SeaChart.jsx";
 import Logbook from "./components/Logbook.jsx";
+import { IMPACT } from "./data/impact.js";
+import { buildFlow, flowState, STATE_TXT } from "./data/flow.js";
 
 /* =====================================================================
    Future Industry in a Box — Case Library
@@ -174,38 +176,223 @@ function Chip({ label, value }) {
   );
 }
 
-function KVList({ items }) {
+/* "The route": a simple flow diagram, matching the prototype. Small stop
+   boxes (name + role only) sit in Source → Make → Move → Sell columns,
+   joined by curved links with running beads. A three-step timeline
+   (business as usual → trigger → effect, or problem → solution → results)
+   recolours stops and links; tapping a stop shows its one-line description
+   underneath. Layout/state logic lives in src/data/flow.js. */
+const FLOW_TICK_MS = 2200;
+function useWidth(ref) {
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    setW(el.clientWidth);
+    if (typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(() => setW(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return w;
+}
+
+function flowLayout(f, avail) {
+  const cols = f.cols.length;
+  const maxN = Math.max(1, ...f.cols.map((col) => col.length));
+  const vertical = avail < 600; // phones: flow runs top to bottom
+  let W, H, NW, NH, pos;
+  if (!vertical) {
+    NW = 176; NH = 64;
+    const GAPY = 20, MINGAP = 54;
+    W = Math.max(avail, cols * NW + (cols - 1) * MINGAP + 8);
+    const colGap = cols > 1 ? (W - 8 - cols * NW) / (cols - 1) : 0;
+    H = Math.max(maxN * NH + (maxN - 1) * GAPY, NH) + 40;
+    pos = f.nodes.map((r) => {
+      const col = f.cols[r.col], k = col.indexOf(r), h = col.length * NH + (col.length - 1) * GAPY;
+      return { x: 4 + r.col * (NW + colGap), y: (H - h) / 2 + k * (NH + GAPY) };
+    });
+  } else {
+    const GAPX = 8, ROWGAP = 46;
+    NH = 62;
+    NW = Math.max(104, Math.min(176, (avail - 8 - (maxN - 1) * GAPX) / maxN));
+    W = Math.max(avail, maxN * NW + (maxN - 1) * GAPX + 8);
+    H = cols * NH + (cols - 1) * ROWGAP + 8;
+    pos = f.nodes.map((r) => {
+      const col = f.cols[r.col], k = col.indexOf(r), w = col.length * NW + (col.length - 1) * GAPX;
+      return { x: (W - w) / 2 + k * (NW + GAPX), y: 4 + r.col * (NH + ROWGAP) };
+    });
+  }
+  const paths = f.edges.map((e) => {
+    const a = pos[e.a], b = pos[e.b];
+    if (!vertical) {
+      const x1 = a.x + NW, y1 = a.y + NH / 2, x2 = b.x, y2 = b.y + NH / 2, dx = (x2 - x1) / 2;
+      return `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
+    }
+    const x1 = a.x + NW / 2, y1 = a.y + NH, x2 = b.x + NW / 2, y2 = b.y, dy = (y2 - y1) / 2;
+    return `M${x1},${y1} C${x1},${y1 + dy} ${x2},${y2 - dy} ${x2},${y2}`;
+  });
+  return { W, H, NW, NH, pos, paths, vertical };
+}
+
+function RouteFlow({ c }) {
+  const f = useMemo(() => buildFlow(c), [c]);
+  const [moment, setMoment] = useState(0);
+  const [sel, setSel] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const scrollRef = useRef(null);
+  const avail = useWidth(scrollRef);
+  const last = f.moments.length - 1;
+
+  // Auto-advance one moment per tick while playing, stopping on the last.
+  useEffect(() => {
+    if (!playing) return;
+    if (moment >= last) { setPlaying(false); return; }
+    const t = setTimeout(() => setMoment((m) => Math.min(m + 1, last)), FLOW_TICK_MS);
+    return () => clearTimeout(t);
+  }, [playing, moment, last]);
+
+  if (!f.nodes.length) return <div className="missing">No flow nodes in the workbook for this case yet.</div>;
+
+  const m = f.moments[moment];
+  const S = flowState(f, m);
+  const L = flowLayout(f, avail || 900);
+  const selNode = f.nodes[sel] || f.nodes[0];
+  const togglePlay = () => {
+    if (playing) { setPlaying(false); return; }
+    if (moment >= last) setMoment(0);
+    setPlaying(true);
+  };
+
   return (
-    <div className="kv-list">
-      {items.map((it, i) => (
-        <div className="kv-row" key={i}>
-          <span className="kv-label">{it.label}</span>
-          <span className="kv-value">{String(it.value)}</span>
+    <div className="flow-card">
+      <div className="flow-top">
+        <span className={`moment-pill ${m.tone}`}>{m.label}</span>
+        <div className="flow-legend">
+          <span><i className="lk flow" />flowing</span>
+          <span><i className="lk thin" />thinning</span>
+          {isImprovement(c) ? <span><i className="lk boost" />faster</span> : <span><i className="lk cut" />cut</span>}
         </div>
-      ))}
+      </div>
+
+      <div className="flow-scroll" ref={scrollRef}>
+        <div className="flow-stage" style={{ width: L.W, height: L.H }}>
+          <svg className="flow-svg" width={L.W} height={L.H} viewBox={`0 0 ${L.W} ${L.H}`} aria-hidden="true">
+            {L.paths.map((d, k) => (
+              <React.Fragment key={k}>
+                <path className={`rail ${S.es[k]}`} d={d} />
+                <path className={`beads ${S.es[k]}`} d={d} />
+              </React.Fragment>
+            ))}
+          </svg>
+          {f.nodes.map((r, i) => (
+            <button
+              key={i}
+              className={`fnode ${S.ns[i]}${sel === i ? " sel" : ""}${L.vertical ? " small" : ""}`}
+              style={{ left: L.pos[i].x, top: L.pos[i].y, width: L.NW, height: L.NH }}
+              aria-pressed={sel === i}
+              title={r.name}
+              onClick={() => setSel(i)}
+            >
+              <b>{r.title}</b>
+              <span>{r.sub}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="timeline">
+        <button className="play" onClick={togglePlay} aria-label={playing ? "Pause" : "Play the timeline"}>
+          {playing ? (
+            <svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
+          ) : (
+            <svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z" /></svg>
+          )}
+        </button>
+        <div className="tl-track">
+          {f.moments.map((x, i) => (
+            <button
+              key={i}
+              className={`tl-step ${x.tone}${i === moment ? " on" : ""}${i < moment ? " past" : ""}`}
+              onClick={() => { setPlaying(false); setMoment(i); }}
+            >
+              <span className="tl-dot" />
+              <span className="tl-label">{x.label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      <p className="moment-text">{m.text}</p>
+
+      <div className="flow-detail">
+        <b>{selNode.title}</b>{" "}
+        <span className={`fd-state ${S.ns[sel]}`}>· {STATE_TXT[S.ns[sel]]}</span>
+        {selNode.desc && <p>{selNode.desc}</p>}
+      </div>
     </div>
   );
 }
 
-/* Horizontal flow with an animated "running dots" connector between nodes —
-   the flowing-dash technique (background-position animation on a dotted
-   background, plus a rotated-border arrowhead) is ported directly from the
-   prototype's .link/@keyframes flow. Nodes themselves are static; they
-   don't yet change state as the story progresses — that's the fuller
-   moment-by-moment timeline, deferred to a later phase. */
-function RouteFlow({ nodes }) {
+/* "Your call": a multiple-choice quiz, matching the prototype. The options
+   are the company's own scored decisions (first decision block); the player
+   picks the one they think scored highest. A right first guess says so; a
+   wrong one marks the pick red, the winner(s) green, and offers another go. */
+function YourCall({ c, onToLab }) {
+  const opts = useMemo(
+    () => (c.decision_blocks?.[0]?.decisions || []).filter((d) => c.scores[d.decision_no]?.overall != null),
+    [c]
+  );
+  const [pick, setPick] = useState(null);
+  const [tried, setTried] = useState(false);
+  const [shake, setShake] = useState(null);
+
+  if (opts.length < 2) return <div className="missing">Not enough scored options for a prediction here yet.</div>;
+
+  const score = (no) => c.scores[no].overall;
+  const best = Math.max(...opts.map((d) => score(d.decision_no)));
+  const winners = opts.filter((d) => score(d.decision_no) === best);
+  const answered = pick != null;
+  const right = answered && score(pick) === best;
+
+  const choose = (no) => {
+    setPick(no);
+    if (score(no) !== best) { setTried(true); setShake(no); }
+  };
+
   return (
-    <div className="route-chain">
-      {nodes.map((n, i) => (
-        <React.Fragment key={i}>
-          <div className="route-node">
-            <div className="route-node-id">N{i + 1}</div>
-            <div className="route-node-label">{n.label.replace(/^Node\s*\d+\s*[–—-]\s*/i, "")}</div>
-            {n.description && <div className="route-node-desc">{n.description}</div>}
+    <div className="predict">
+      <div className="opts">
+        {opts.map((d) => {
+          const no = d.decision_no, sc = score(no);
+          const cls = !answered ? "" : sc === best ? "right" : no === pick ? "wrong" : "";
+          return (
+            <button
+              key={no}
+              className={`opt ${cls}${shake === no ? " shake" : ""}`}
+              disabled={answered}
+              onClick={() => choose(no)}
+              onAnimationEnd={() => setShake(null)}
+            >
+              <span className="dno">#{no}</span>
+              <span className="otitle">{d["Description"] || `Decision ${no}`}</span>
+              {answered && <span className="osc">{sc.toFixed(1)}</span>}
+            </button>
+          );
+        })}
+      </div>
+      {answered && (
+        <div className="reveal" role="status">
+          <b>{right ? (tried ? "Got there." : "Spot on.") : "Not this time."}</b>{" "}
+          {winners.map((d) => "#" + d.decision_no).join(" and ")} {winners.length > 1 ? "tie" : "scores highest"} at{" "}
+          <b>{best.toFixed(1)} / 5</b>.
+          <div className="reveal-actions">
+            <button className="step-btn primary" onClick={onToLab}>
+              See every option in the Decision lab <Icon name="arrowRight" size={15} />
+            </button>
+            {!right && <button className="step-btn line" onClick={() => setPick(null)}>Guess again</button>}
           </div>
-          {i < nodes.length - 1 && <div className="route-link" />}
-        </React.Fragment>
-      ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -330,31 +517,47 @@ function DetailHero({ c, onBack }) {
   );
 }
 
-/* "This section needs headline-stat content not extracted from the sheet
-   yet" placeholder — same spirit as the comic mode's generated-panel
-   fallback, but Impact has no in-data substitute to generate, so it's a
-   plain message instead. */
-function ComingSoon({ title, text }) {
+/* Impact: four headline-number tiles per case (src/data/impact.js), the
+   first one emphasised, with an optional before/after bar pair. */
+const IMPACT_ICON = { hit: "trendDown", lift: "trendUp", info: "dot" };
+function ImpactGrid({ items }) {
   return (
-    <div className="section-soon">
-      <div className="section-soon-icon"><Icon name="zap" size={24} color="#0E2A3B" /></div>
-      <div>
-        <div className="section-soon-title">{title}</div>
-        <div className="section-soon-text">{text}</div>
-      </div>
+    <div className="impact-grid">
+      {items.map((it, i) => {
+        const t = it.t || "info";
+        const [before, after, max, beforeLabel, afterLabel] = it.cmp || [];
+        return (
+          <div className={`stat-tile ${t}${i === 0 ? " big" : ""}`} key={i}>
+            <div className="stat-ico"><Icon name={IMPACT_ICON[t]} size={17} /></div>
+            <div className="stat-v">{it.v}</div>
+            <div className="stat-l">{it.l}</div>
+            {it.cmp && (
+              <div className="cmp">
+                <div className="cmp-row">
+                  <span>Before</span>
+                  <div className="cmp-track"><i style={{ width: `${(before / max) * 100}%` }} /></div>
+                  <b>{beforeLabel ?? before}</b>
+                </div>
+                <div className="cmp-row now">
+                  <span>After</span>
+                  <div className="cmp-track"><i style={{ width: `${(after / max) * 100}%` }} /></div>
+                  <b>{afterLabel ?? after}</b>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
 
-function ImpactGrid({ items }) {
+/* Prototype-style section heading: big title + a one-line intro. */
+function SectionHead({ title, intro }) {
   return (
-    <div className="impact-grid">
-      {items.map((it, i) => (
-        <div className={`stat-tile ${it.t || "info"}`} key={i}>
-          <div className="stat-v">{it.v}</div>
-          <div className="stat-l">{it.l}</div>
-        </div>
-      ))}
+    <div className="sec-head">
+      <h2>{title}</h2>
+      {intro && <p className="intro">{intro}</p>}
     </div>
   );
 }
@@ -595,7 +798,16 @@ function SectionNav({ active, onJump }) {
   );
 }
 
-function CaseDetail({ c, onBack, onPrev, onNext, note, onNote }) {
+function FileFold({ title, children }) {
+  return (
+    <details className="file">
+      <summary>{title}</summary>
+      <div className="file-body">{children}</div>
+    </details>
+  );
+}
+
+function CaseDetail({ c, onBack, onPrev, onNext }) {
   const [activeSection, setActiveSection] = useState(SECTIONS[0].id);
   const sectionRefs = useRef({});
 
@@ -624,7 +836,9 @@ function CaseDetail({ c, onBack, onPrev, onNext, note, onNote }) {
   const setSectionRef = (id) => (el) => { sectionRefs.current[id] = el; };
 
   const narrative = narrativeOf(c);
-  const narrativeHeading = isImprovement(c) ? "What needed to change" : "What happened";
+  const improvement = isImprovement(c);
+  const narrativeHeading = improvement ? "What they changed" : "What happened";
+  const impact = IMPACT[c.id] || [];
 
   return (
     <>
@@ -634,39 +848,29 @@ function CaseDetail({ c, onBack, onPrev, onNext, note, onNote }) {
 
       <div className="detail voyage-sections">
         <section id="sec-comic" ref={setSectionRef("sec-comic")} className="voyage-section">
-          <h2 className="voyage-section-title"><Icon name="speech" size={18} /> Comic</h2>
+          <SectionHead title="Comic" />
           <ComicMode c={c} onFinish={() => {}} />
         </section>
 
         <section id="sec-impact" ref={setSectionRef("sec-impact")} className="voyage-section">
-          <h2 className="voyage-section-title"><Icon name="zap" size={18} /> Impact</h2>
-          {c.impact?.length ? (
-            <ImpactGrid items={c.impact} />
+          <SectionHead title={improvement ? "The payoff in numbers" : "The damage in numbers"} />
+          {impact.length ? (
+            <ImpactGrid items={impact} />
           ) : (
-            <ComingSoon
-              title="Headline numbers coming soon"
-              text="This case doesn't have extracted headline stats yet — once they're added to the source sheet and re-extracted, they'll show up here automatically."
-            />
+            <div className="missing">Impact figures for {c.id} aren't in src/data/impact.js yet.</div>
           )}
         </section>
 
         <section id="sec-call" ref={setSectionRef("sec-call")} className="voyage-section">
-          <h2 className="voyage-section-title"><Icon name="bulb" size={18} /> Your call</h2>
-          <div className="step-card predict">
-            <h3 className="step-heading">What would you do here?</h3>
-            <p className="step-text">Before you see what the team actually decided, take a moment to think it through.</p>
-            <textarea
-              className="predict-textarea"
-              value={note}
-              onChange={(e) => onNote(e.target.value)}
-              placeholder="Jot down your instinct — this isn't graded, just for you."
-            />
-            <div className="predict-note">Your notes stay on this page only.</div>
-          </div>
+          <SectionHead
+            title={improvement ? "Which move would you back?" : "Alarm! What do you do first?"}
+            intro="Pick the move you think scored highest. First guess counts."
+          />
+          <YourCall c={c} onToLab={() => jump("sec-lab")} />
         </section>
 
         <section id="sec-lab" ref={setSectionRef("sec-lab")} className="voyage-section">
-          <h2 className="voyage-section-title"><Icon name="sliders" size={18} /> Decision lab</h2>
+          <SectionHead title="Decision lab" intro="Every option on the table, with how it rates." />
           {(c.decision_blocks || []).map((block, i) => (
             <div key={i} style={{ marginBottom: 28 }}>
               <div className="flow-label">{blockTitle(block.source) || "Decisions"}</div>
@@ -683,36 +887,53 @@ function CaseDetail({ c, onBack, onPrev, onNext, note, onNote }) {
         </section>
 
         <section id="sec-route" ref={setSectionRef("sec-route")} className="voyage-section">
-          <h2 className="voyage-section-title"><Icon name="route" size={18} /> The route</h2>
-          {c.normal_flow_nodes?.length > 0 && <RouteFlow nodes={c.normal_flow_nodes} />}
-          {c.kpis?.length > 0 && (
-            <div style={{ marginTop: 24 }}>
-              <div className="flow-label">Normal KPI conditions</div>
-              <KVList items={c.kpis} />
-            </div>
-          )}
-          {narrative.length > 0 && (
-            <div style={{ marginTop: 24 }}>
-              <div className="flow-label">{narrativeHeading}</div>
-              <KVList items={narrative} />
-            </div>
-          )}
+          <SectionHead
+            title="Follow the flow"
+            intro={`Step through time to watch ${improvement ? "the change land" : "the break spread"}. Tap a stop to see what it does.`}
+          />
+          <RouteFlow c={c} />
         </section>
 
+        {/* The long-form text lives here, folded away (as in the prototype),
+            so the sections above stay light. Normal KPI conditions are
+            collapsed by default rather than shown on the route. */}
         <section id="sec-file" ref={setSectionRef("sec-file")} className="voyage-section">
-          <h2 className="voyage-section-title"><Icon name="file" size={18} /> Case file</h2>
-          {c.decisions_impact_summary?.length > 0 && (
-            <div style={{ marginBottom: 24 }}>
-              <div className="flow-label">Impact summary</div>
-              <ImpactTable rows={c.decisions_impact_summary} />
-            </div>
-          )}
-          {c.decision_scores?.length > 0 && (
-            <div>
-              <div className="flow-label">Scored ranking (out of 5)</div>
-              <ScoreRanking scores={c.decision_scores} />
-            </div>
-          )}
+          <SectionHead title="Case file" intro="The full write-up, for when you want the detail." />
+          <div className="files">
+            {narrative.length > 0 && (
+              <FileFold title={narrativeHeading}>
+                <div className="story">
+                  {narrative.map((s, i) => (
+                    <div className="story-card" key={i}>
+                      <div className="story-label">{s.label}</div>
+                      <div className="story-text">{String(s.value)}</div>
+                    </div>
+                  ))}
+                </div>
+              </FileFold>
+            )}
+            {c.brand_group && <FileFold title="Who was involved"><p className="file-text">{c.brand_group}</p></FileFold>}
+            {c.scale && <FileFold title="Scale"><p className="file-text">{c.scale}</p></FileFold>}
+            {c.kpis?.length > 0 && (
+              <FileFold title={`Normal KPI conditions (${c.kpis.length})`}>
+                <div className="kpi-grid">
+                  {c.kpis.map((k, i) => (
+                    <div className="kpi" key={i}><b>{k.label}</b><span>{String(k.value)}</span></div>
+                  ))}
+                </div>
+              </FileFold>
+            )}
+            {c.decisions_impact_summary?.length > 0 && (
+              <FileFold title="Decision impact summary">
+                <ImpactTable rows={c.decisions_impact_summary} />
+              </FileFold>
+            )}
+            {c.decision_scores?.length > 0 && (
+              <FileFold title="Scored ranking (out of 5)">
+                <ScoreRanking scores={c.decision_scores} />
+              </FileFold>
+            )}
+          </div>
         </section>
       </div>
 
@@ -730,7 +951,6 @@ function CaseDetail({ c, onBack, onPrev, onNext, note, onNote }) {
 export default function App() {
   const [selected, setSelected] = useState(null);
   const [tierFilter, setTierFilter] = useState(null); // null | 0-3
-  const [predictionNotes, setPredictionNotes] = useState({}); // keyed by case id, kept across modes/cases
   const [view, setView] = useState("chart"); // "chart" | "logbook"
 
   const filtered = useMemo(() => {
@@ -821,8 +1041,6 @@ export default function App() {
             onBack={backToGrid}
             onPrev={() => step(-1)}
             onNext={() => step(1)}
-            note={predictionNotes[selectedCase.id] || ""}
-            onNote={(v) => setPredictionNotes((n) => ({ ...n, [selectedCase.id]: v }))}
           />
         ) : view === "chart" ? (
           <SeaChart cases={CASES} visibleIds={visibleIds} onOpen={openCase} />
@@ -950,36 +1168,15 @@ const CSS = `
 .hero-title{font-size:clamp(20px,2.6vw,28px);line-height:1.2;margin:0;letter-spacing:-0.01em;}
 .hero-sub{font-size:14px;color:var(--muted);margin:6px 0 0;line-height:1.5;max-width:72ch;}
 
-/* "Coming soon" placeholder — for sections (e.g. Impact) that need content
-   not extracted from the sheet yet. */
-.section-soon{display:flex;gap:16px;align-items:center;background:#0E2A3B;color:#E2F0F7;border-radius:16px;padding:20px 22px;}
-.section-soon-icon{width:48px;height:48px;border-radius:50%;background:#FFC83D;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
-.section-soon-title{font-family:'Bricolage Grotesque',sans-serif;font-weight:700;font-size:15.5px;margin-bottom:4px;}
-.section-soon-text{font-size:13px;color:#9DC0D4;line-height:1.5;}
-
-/* Impact stat tiles — built ahead of real data (see CLAUDE.md); ready for
-   when extract.py starts producing an impact field per case. */
-.impact-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;}
-.stat-tile{background:var(--surface);border:1.5px solid var(--hairline);border-radius:16px;padding:16px;position:relative;overflow:hidden;}
-.stat-tile::before{content:"";position:absolute;inset:0 0 auto 0;height:4px;background:var(--disruption);}
-.stat-tile.lift::before{background:var(--improvement);}
-.stat-tile.info::before{background:#4FA8F0;}
-.stat-v{font-family:'Bricolage Grotesque',sans-serif;font-weight:800;font-size:clamp(22px,2.6vw,30px);letter-spacing:-0.02em;}
-.stat-l{font-size:12.5px;line-height:1.35;color:var(--muted);margin-top:4px;}
-@media (max-width:980px){.impact-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
 
 /* Detail */
-.detail{max-width:820px;margin:0 auto;padding:40px 48px 60px;}
+.detail{max-width:1180px;margin:0 auto;padding:8px 48px 60px;}
 .flow-label{font-size:12px;color:var(--muted);margin-bottom:6px;font-weight:600;}
 .decision-block{background:var(--surface);border:1.5px solid var(--hairline);border-radius:12px;padding:14px 16px;}
 .decision-block-title{font-weight:600;font-size:14px;margin-bottom:4px;}
 .decision-block p{margin:0;font-size:13.5px;line-height:1.55;color:var(--muted);}
 
 /* Data blocks */
-.kv-list{display:grid;gap:10px;}
-.kv-row{display:grid;grid-template-columns:180px 1fr;gap:16px;}
-.kv-label{font-size:12.5px;color:var(--muted);font-weight:500;}
-.kv-value{font-size:13.5px;line-height:1.6;}
 .rating-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px;}
 .rating-chip{display:flex;flex-direction:column;gap:2px;padding:6px 10px;border-radius:8px;min-width:84px;}
 .rating-chip-label{font-size:10.5px;color:var(--muted);}
@@ -999,13 +1196,8 @@ const CSS = `
 .kpi-bar-fill.down{background:linear-gradient(90deg,#E1604A,#F4B740);}
 .kpi-bar-fill.up{background:linear-gradient(90deg,#2E9587,#6EE7D8);}
 
-.step-card{background:var(--surface);border:1.5px solid var(--hairline);border-radius:16px;padding:30px;min-height:180px;display:flex;flex-direction:column;justify-content:center;box-shadow:0 2px 10px rgba(29,43,46,0.05);}
-.step-card.predict{background:linear-gradient(160deg,var(--accent-yellow-tint) 0%,#FFFFFF 55%);}
 .step-heading{font-size:19px;font-weight:700;margin:0 0 12px;letter-spacing:-0.01em;}
 .step-text{font-size:15px;line-height:1.7;margin:0;}
-.predict-textarea{width:100%;min-height:80px;margin-top:16px;border:1.5px solid var(--hairline-strong);border-radius:10px;padding:12px 14px;font-family:'Inter',sans-serif;font-size:14px;color:var(--ink);resize:vertical;outline:none;background:#fff;}
-.predict-textarea:focus{border-color:var(--accent-yellow);}
-.predict-note{font-size:12px;color:var(--muted);margin-top:8px;}
 .step-btn{display:inline-flex;align-items:center;gap:8px;border:none;cursor:pointer;font-size:14px;font-weight:600;padding:11px 22px;border-radius:100px;transition:transform .1s ease,background .15s ease;}
 .step-btn.primary{background:var(--ink);color:#fff;}
 .step-btn.primary:hover{background:#33474C;transform:translateY(-1px);}
@@ -1018,7 +1210,7 @@ const CSS = `
    needs every pixel it can get, and a panel confined to body-copy width is
    exactly the problem this replaces. --stageh is the height the artwork may
    occupy inline; the full-screen overlay below is its own world. */
-.comic-reader{--stageh:78vh;scroll-margin-top:20px;width:min(1180px,94vw);margin-left:50%;transform:translateX(-50%);}
+.comic-reader{--stageh:78vh;scroll-margin-top:20px;width:100%;}
 
 .comic-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;min-height:34px;}
 .comic-position{display:flex;align-items:baseline;gap:6px;font-size:13px;color:var(--muted);}
@@ -1116,45 +1308,148 @@ const CSS = `
 /* Voyage page: sticky section nav + always-on sections (replaces the old
    chooser -> single-mode -> complete flow). */
 .secbar{position:sticky;top:0;z-index:10;background:rgba(247,248,244,.95);backdrop-filter:blur(6px);border-bottom:1px solid var(--hairline);}
-.secbar-inner{max-width:820px;margin:0 auto;display:flex;gap:4px;overflow-x:auto;padding:8px 48px;scrollbar-width:none;}
+.secbar-inner{max-width:1180px;margin:0 auto;display:flex;gap:4px;overflow-x:auto;padding:8px 48px;scrollbar-width:none;}
 .secbar-inner::-webkit-scrollbar{display:none;}
 .seclink{white-space:nowrap;background:none;border:none;font-size:13.5px;font-weight:700;color:var(--muted);padding:7px 12px;border-radius:999px;display:inline-flex;gap:6px;align-items:center;cursor:pointer;}
 .seclink:hover{color:var(--ink);background:var(--surface);}
 .seclink.current{background:var(--ink);color:#fff;}
 .voyage-sections{display:flex;flex-direction:column;}
-.voyage-section{padding-top:40px;scroll-margin-top:56px;border-top:1px solid var(--hairline);}
-.voyage-section:first-child{border-top:none;}
-.voyage-section-title{font-size:20px;font-weight:700;margin:0 0 18px;display:flex;align-items:center;gap:9px;letter-spacing:-0.01em;}
-.decision-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-top:10px;}
+.voyage-section{padding-top:34px;scroll-margin-top:56px;}
+.decision-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px;margin-top:10px;}
 
-/* The route — horizontal node chain with an animated "running dots"
-   connector, ported from the prototype's .link/@keyframes flow. */
-.route-chain{display:flex;overflow-x:auto;padding-bottom:10px;align-items:stretch;}
-.route-node{min-width:180px;max-width:210px;padding:14px 16px;background:var(--surface);border:1.5px solid var(--hairline);border-radius:12px;flex-shrink:0;}
-.route-node-id{font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;font-size:11px;font-weight:700;color:var(--disruption);margin-bottom:4px;}
-.route-node-label{font-size:13.5px;font-weight:600;line-height:1.4;}
-.route-node-desc{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.5;}
-.route-link{flex:0 0 44px;align-self:center;height:6px;position:relative;background-image:radial-gradient(circle,var(--ink) 2px,transparent 2.4px);background-size:12px 6px;background-repeat:repeat-x;opacity:.5;animation:routeFlow .9s linear infinite;}
-.route-link::after{content:"";position:absolute;right:-3px;top:50%;width:7px;height:7px;border-top:2px solid var(--ink);border-right:2px solid var(--ink);transform:translateY(-50%) rotate(45deg);}
-@keyframes routeFlow{from{background-position:0 0}to{background-position:12px 0}}
-@media (prefers-reduced-motion:reduce){.route-link{animation:none;}}
 
+/* ---- Voyage page sections (prototype styles) ---- */
+.sec-head h2{font-family:'Bricolage Grotesque','Space Grotesk',sans-serif;font-size:24px;font-weight:800;margin:0;letter-spacing:-0.015em;}
+.sec-head .intro{font-size:14.5px;color:var(--muted);line-height:1.55;max-width:70ch;margin:6px 0 16px;}
+.sec-head:not(:has(.intro)) h2{margin-bottom:16px;}
+.missing{border:1.5px dashed var(--hairline-strong);border-radius:14px;padding:18px;color:var(--muted);font-size:14px;line-height:1.5;background:var(--surface);}
+.step-btn.line{background:var(--surface);border:1.5px solid var(--hairline-strong);color:var(--ink);}
+.step-btn.line:hover{border-color:var(--ink);}
+
+/* Impact tiles */
+.impact-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;}
+.stat-tile{--tone:var(--disruption);--tone-tint:var(--disruption-tint);--tone-ink:#A63A25;
+  background:var(--surface);border:1.5px solid var(--hairline);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:6px;position:relative;overflow:hidden;}
+.stat-tile::before{content:"";position:absolute;inset:0 0 auto 0;height:5px;background:var(--tone);}
+.stat-tile.lift{--tone:var(--improvement);--tone-tint:var(--improvement-tint);--tone-ink:#126B5D;}
+.stat-tile.info{--tone:#4FA8F0;--tone-tint:#E1F0FC;--tone-ink:#215D8C;}
+.stat-tile.big{background:linear-gradient(160deg,var(--tone-tint),var(--surface) 70%);border-color:var(--tone);}
+.stat-ico{width:30px;height:30px;border-radius:9px;background:var(--tone-tint);color:var(--tone-ink);display:flex;align-items:center;justify-content:center;}
+.stat-v{font-family:'Bricolage Grotesque',sans-serif;font-weight:800;font-size:clamp(28px,3.4vw,40px);line-height:1;letter-spacing:-0.02em;color:var(--tone-ink);font-variant-numeric:tabular-nums;}
+.stat-l{font-size:13.5px;line-height:1.35;color:var(--ink);}
+.cmp{display:flex;flex-direction:column;gap:5px;margin-top:4px;}
+.cmp-row{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:8px;align-items:center;font-size:11px;color:var(--muted);}
+.cmp-row b{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;color:var(--ink);}
+.cmp-track{height:8px;border-radius:4px;background:#E7ECE8;overflow:hidden;}
+.cmp-track i{display:block;height:100%;background:#A9B8B4;border-radius:4px;}
+.cmp-row.now .cmp-track i{background:var(--tone);}
+@media (max-width:980px){.impact-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media (max-width:640px){.impact-grid{gap:8px;}.stat-tile{padding:12px;}}
+
+/* Your call — multiple choice */
+.predict{background:linear-gradient(160deg,#FFF3CF,var(--surface) 58%);border:1.5px solid var(--hairline);border-radius:18px;padding:22px;}
+.opts{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;}
+.opt{border:2px solid var(--hairline-strong);background:var(--surface);border-radius:12px;padding:13px 14px;text-align:left;font-size:14px;line-height:1.4;display:flex;gap:10px;align-items:flex-start;cursor:pointer;color:var(--ink);transition:border-color .15s ease,transform .15s ease;}
+.opt:hover:not(:disabled){border-color:var(--ink);transform:translateY(-1px);}
+.opt:disabled{cursor:default;}
+.opt:focus-visible{outline:3px solid #FFC83D;outline-offset:2px;}
+.opt .dno{font-family:'JetBrains Mono',ui-monospace,monospace;font-weight:700;font-size:12px;color:var(--muted);min-width:26px;padding-top:1px;}
+.opt .otitle{flex:1;min-width:0;}
+.opt .osc{font-family:'JetBrains Mono',ui-monospace,monospace;font-weight:700;font-size:12.5px;}
+.opt.right{border-color:var(--improvement);background:var(--improvement-tint);}
+.opt.wrong{border-color:var(--disruption);background:var(--disruption-tint);}
+.opt.shake{animation:optShake .32s ease;}
+@keyframes optShake{20%{transform:translateX(-6px)}50%{transform:translateX(6px)}80%{transform:translateX(-3px)}}
+.reveal{margin-top:16px;padding:14px 16px;border-radius:12px;background:var(--surface);border:1.5px solid var(--hairline);font-size:14px;line-height:1.55;}
+.reveal-actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;}
+
+/* The route — flow diagram */
+.flow-card{background:var(--surface);border:1.5px solid var(--hairline);border-radius:20px;padding:20px 22px 18px;}
+.flow-top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;}
+.moment-pill{font-family:'Bricolage Grotesque',sans-serif;font-weight:800;font-size:17px;padding:8px 16px;border-radius:999px;background:#FBF0D9;color:var(--ink);transition:background .3s;}
+.moment-pill.hit{background:var(--disruption-tint);color:#A63A25;}
+.moment-pill.lift{background:var(--improvement-tint);color:#126B5D;}
+.flow-legend{display:flex;gap:16px;font-size:13px;color:var(--muted);flex-wrap:wrap;}
+.flow-legend span{display:inline-flex;align-items:center;gap:7px;}
+.lk{width:22px;height:4px;display:inline-block;background-repeat:repeat-x;}
+.lk.flow{background-image:radial-gradient(circle,#2F8F7E 1.8px,transparent 2.2px);background-size:6px 4px;}
+.lk.thin{background-image:radial-gradient(circle,#E3A93B 1.8px,transparent 2.2px);background-size:6px 4px;}
+.lk.cut{background-image:linear-gradient(90deg,var(--disruption) 0 5px,transparent 5px 8px);background-size:8px 2px;background-position:0 1px;}
+.lk.boost{background-image:radial-gradient(circle,var(--improvement) 2.2px,transparent 2.6px);background-size:5px 4px;}
+.flow-scroll{overflow-x:auto;margin:18px -4px 6px;padding:0 4px;}
+.flow-stage{position:relative;margin:0 auto;}
+.flow-svg{position:absolute;inset:0;overflow:visible;}
+.rail{fill:none;stroke:#CFE5E0;stroke-width:2.2;transition:stroke .4s;}
+.rail.thin{stroke:#F5DFB1;}.rail.cut{stroke:transparent;}.rail.boost{stroke:#BFE8DD;}
+.beads{fill:none;stroke:#2F8F7E;stroke-width:5;stroke-linecap:round;stroke-dasharray:0 13;animation:beads 1.6s linear infinite;transition:stroke .4s;}
+.beads.thin{stroke:#E3A93B;stroke-dasharray:0 26;animation-duration:3.6s;}
+.beads.cut{stroke:var(--disruption);stroke-width:2.2;stroke-linecap:butt;stroke-dasharray:7 6;animation:none;}
+.beads.boost{stroke:var(--improvement);stroke-width:5.5;stroke-dasharray:0 10;animation-duration:.7s;}
+@keyframes beads{to{stroke-dashoffset:-26}}
+.fnode{position:absolute;background:var(--surface);border:2px solid #D9DCD0;border-radius:12px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:2px;padding:6px 10px;cursor:pointer;color:var(--ink);transition:border-color .3s,background .3s,transform .15s,box-shadow .2s;}
+.fnode b{font-family:'Bricolage Grotesque',sans-serif;font-size:14.5px;line-height:1.15;max-width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+.fnode span{font-size:12px;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.fnode:hover{transform:translateY(-2px);}
+.fnode:focus-visible{outline:3px solid #FFC83D;outline-offset:2px;}
+.fnode.sel{border-color:var(--ink);border-width:2.5px;box-shadow:0 4px 14px rgba(14,42,59,.12);}
+.fnode.down{border-color:var(--disruption);background:var(--disruption-tint);}
+.fnode.down b{color:#A63A25;}
+.fnode.strain{border-color:#E3A93B;background:#FDF4E1;}
+.fnode.up{border-color:var(--improvement);background:var(--improvement-tint);}
+.fnode.down::before{content:"";position:absolute;inset:-6px;border-radius:15px;border:2px solid var(--disruption);opacity:0;animation:fpulse 1.8s ease-out infinite;}
+@keyframes fpulse{0%{transform:scale(.96);opacity:.6}100%{transform:scale(1.06);opacity:0}}
+.timeline{display:flex;align-items:center;gap:14px;margin-top:8px;}
+.play{width:40px;height:40px;border-radius:50%;border:none;background:var(--ink);display:flex;align-items:center;justify-content:center;flex-shrink:0;cursor:pointer;}
+.play svg{width:16px;height:16px;fill:#fff;}
+.tl-track{flex:1;display:flex;position:relative;min-width:0;}
+.tl-track::before{content:"";position:absolute;left:8px;right:8px;top:8px;height:3px;background:#E7ECE8;border-radius:2px;}
+.tl-step{flex:1;background:none;border:none;padding:0;display:flex;flex-direction:column;align-items:flex-start;gap:6px;position:relative;text-align:left;min-width:0;cursor:pointer;}
+.tl-step:last-child{align-items:flex-end;text-align:right;}
+.tl-step:not(:first-child):not(:last-child){align-items:center;text-align:center;}
+.tl-dot{width:19px;height:19px;border-radius:50%;background:var(--surface);border:3px solid var(--hairline-strong);position:relative;z-index:1;transition:all .25s;}
+.tl-step.past .tl-dot{border-color:var(--muted);background:var(--muted);}
+.tl-step.on .tl-dot{border-color:var(--ink);background:#FFC83D;transform:scale(1.2);}
+.tl-step.on.hit .tl-dot{background:var(--disruption);border-color:#A63A25;}
+.tl-step.on.lift .tl-dot{background:var(--improvement);border-color:#126B5D;}
+.tl-label{font-size:12.5px;font-weight:700;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.tl-step.on .tl-label{color:var(--ink);}
+.moment-text{font-size:14px;line-height:1.5;color:var(--ink);margin:12px 0 0;min-height:21px;max-width:80ch;}
+.flow-detail{border-top:1px solid #E7ECE8;margin-top:16px;padding-top:14px;font-size:15px;}
+.flow-detail b{font-family:'Bricolage Grotesque',sans-serif;font-size:18px;}
+.fd-state{color:var(--muted);font-size:15px;}
+.fd-state.down{color:#A63A25;}.fd-state.strain{color:#9A6A10;}.fd-state.up{color:#126B5D;}
+.flow-detail p{margin:6px 0 0;line-height:1.55;max-width:80ch;font-size:14px;}
+@media (max-width:640px){.fnode.small{padding:4px 6px;}.fnode.small b{font-size:12.5px;}.fnode.small span{font-size:10.5px;}.flow-card{padding:16px;}.moment-pill{font-size:15px;}.tl-label{font-size:11px;white-space:normal;}}
+@media (prefers-reduced-motion:reduce){.beads,.fnode.down::before,.opt.shake{animation:none;}}
+
+/* Case file — folds */
+.files{display:flex;flex-direction:column;gap:8px;}
+details.file{background:var(--surface);border:1.5px solid var(--hairline);border-radius:14px;}
+details.file summary{cursor:pointer;padding:14px 16px;font-weight:700;font-family:'Bricolage Grotesque',sans-serif;font-size:15px;}
+.file-body{padding:0 16px 16px;}
+.file-text{font-size:14px;line-height:1.6;margin:0;}
+.story{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;}
+.story-card{border:1.5px solid var(--hairline);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:8px;}
+.story-label{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);}
+.story-text{font-size:14px;line-height:1.6;}
+.kpi-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;}
+.kpi{border:1.5px solid #E7ECE8;border-radius:10px;padding:10px 12px;}
+.kpi b{display:block;font-size:12.5px;margin-bottom:3px;}
+.kpi span{font-size:12.5px;color:var(--muted);line-height:1.45;}
 /* Bottom case nav */
-.detail-nav{max-width:820px;margin:0 auto;padding:20px 48px 100px;display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--hairline);}
+.detail-nav{max-width:1180px;margin:40px auto 0;padding:24px 48px 100px;display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--hairline);}
 .nav-btn{display:flex;align-items:center;gap:8px;background:none;border:none;cursor:pointer;color:var(--ink);font-size:13.5px;font-weight:500;padding:8px;}
 .nav-btn:hover{color:var(--muted);}
 .nav-btn.next{margin-left:auto;}
 
 @media (max-width:640px){
-  .topbar,.filterbar,.grid,.detail,.detail-nav{padding-left:16px;padding-right:16px;}
+  .topbar,.filterbar,.grid,.detail,.detail-nav,.hero-inner,.secbar-inner{padding-left:16px;padding-right:16px;}
   .topbar{flex-direction:column;}
   .wip-tip{left:-6px;transform:translateY(4px);}
   .help-wrap:hover .wip-tip,.help-wrap:focus-within .wip-tip{transform:translateY(0);}
   .wip-tip::before{left:18px;}
-  .kv-row{grid-template-columns:1fr;gap:2px;}
   .score-row{grid-template-columns:1fr 90px 32px;}
-  .step-card{padding:20px;}
-  .comic-reader{width:100vw;--stageh:66vh;}
+  .comic-reader{--stageh:66vh;}
   .comic-stage{padding:8px;border-radius:0;border-left:none;border-right:none;}
   .comic-nav-row{flex-wrap:wrap;justify-content:center;}
   .comic-lb-img{max-width:calc(100vw - 24px);max-height:calc(100vh - 168px);}
