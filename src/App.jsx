@@ -952,6 +952,9 @@ export default function App() {
   const [selected, setSelected] = useState(null);
   const [tierFilter, setTierFilter] = useState(null); // null | 0-3
   const [view, setView] = useState("chart"); // "chart" | "logbook"
+  // The top bar starts folded away so the islands get the whole screen;
+  // the floating "Menu" button opens it, "Hide" inside the bar closes it.
+  const [navOpen, setNavOpen] = useState(false);
 
   const filtered = useMemo(() => {
     return tierFilter == null ? CASES : CASES.filter((c) => c.tier === tierFilter);
@@ -974,7 +977,22 @@ export default function App() {
     <div className="fib-app">
       <style>{CSS}</style>
 
-      <div className="topbar-wrap">
+      {!navOpen && (
+        <button className="nav-open-btn" onClick={() => setNavOpen(true)} aria-expanded="false" aria-controls="topbar">
+          <Icon name="menu" size={16} /> Menu
+          {!selectedCase && tierFilter != null && (
+            <span className="nav-open-filter" style={{ background: TIERS[tierFilter].hex }}>{TIERS[tierFilter].name}</span>
+          )}
+        </button>
+      )}
+
+      <div
+        id="topbar"
+        className={`topbar-wrap ${navOpen ? "open" : "collapsed"}`}
+        aria-hidden={!navOpen}
+        {...(navOpen ? {} : { inert: "" })}
+      >
+        <div className="topbar-fold">
         <div className="topbar">
           <div className="brand-block">
             <div className="brand">Future Industry in a Box</div>
@@ -1007,6 +1025,9 @@ export default function App() {
               </button>
             )}
             <div className="case-count">{CASES.length} cases</div>
+            <button className="nav-hide-btn" onClick={() => setNavOpen(false)} aria-expanded="true" aria-controls="topbar">
+              <Icon name="chevronUp" size={15} /> Hide
+            </button>
           </div>
         </div>
 
@@ -1031,6 +1052,7 @@ export default function App() {
             </div>
           </>
         )}
+        </div>
       </div>
 
       <main className="main-stage">
@@ -1077,7 +1099,21 @@ const CSS = `
 /* Top bar — dark navy/nautical, matching the sea chart below it rather than
    the light canvas palette used everywhere else in the app. One flat color
    across the whole bar (brand row + difficulty row), no dividing line. */
-.topbar-wrap{background:#0E2A3B;flex-shrink:0;}
+/* Collapsible: the wrap animates between its natural height and 0 via the
+   grid-rows 1fr/0fr trick; .topbar-fold clips the content while it folds. */
+.topbar-wrap{background:#0E2A3B;flex-shrink:0;display:grid;grid-template-rows:1fr;transition:grid-template-rows .3s ease;}
+.topbar-wrap.collapsed{grid-template-rows:0fr;}
+.topbar-fold{min-height:0;overflow:hidden;}
+.fib-app{position:relative;}
+.nav-open-btn{position:absolute;top:14px;right:16px;z-index:30;display:inline-flex;align-items:center;gap:8px;
+  background:#0E2A3B;color:#F2F8FA;border:1.5px solid #2F6683;border-radius:999px;padding:8px 14px;
+  font-size:13.5px;font-weight:700;cursor:pointer;box-shadow:0 6px 20px rgba(14,42,59,.3);transition:border-color .15s ease,transform .15s ease;}
+.nav-open-btn:hover{border-color:#F2F8FA;transform:translateY(-1px);}
+.nav-open-btn:focus-visible,.nav-hide-btn:focus-visible{outline:3px solid #FFC83D;outline-offset:2px;}
+.nav-open-filter{font-size:11.5px;font-weight:700;color:#0E2A3B;border-radius:999px;padding:2px 8px;}
+.nav-hide-btn{display:inline-flex;align-items:center;gap:5px;background:none;border:1.5px solid #2F6683;color:#E2F0F7;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:600;cursor:pointer;}
+.nav-hide-btn:hover{border-color:#F2F8FA;color:#F2F8FA;}
+@media (prefers-reduced-motion:reduce){.topbar-wrap{transition:none;}}
 .topbar{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:36px 48px 28px;max-width:1280px;margin:0 auto;}
 .brand-block{display:flex;flex-direction:column;gap:4px;}
 .brand{font-family:'Bricolage Grotesque','Space Grotesk',sans-serif;font-size:22px;font-weight:800;letter-spacing:-0.01em;color:#F2F8FA;}

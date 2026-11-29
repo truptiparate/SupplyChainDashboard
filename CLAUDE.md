@@ -200,6 +200,11 @@ iterate keys dynamically, never destructure a fixed set.
 Branded "Future Industry in a Box," light/colorful theme (all CSS is in the
 `CSS` template literal at the bottom of the file, injected via `<style>`).
 
+- **Top bar is collapsible and starts collapsed** (`navOpen` in `App()`), so
+  the sea chart gets the whole screen. A floating "Menu" button (top-right,
+  shows the active difficulty filter as a badge) opens it; "Hide" inside the
+  bar closes it. While collapsed the bar is `inert`, so its links can't be
+  tabbed to. The sea chart's compass sits lower to clear that button.
 - **Home**: a sea chart (`SeaChart`) or a list (`Logbook`) of all cases,
   toggled in the top bar, with a difficulty-tier filter.
 - **Case detail ("voyage page")**: hero card + sticky section nav over one
