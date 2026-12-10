@@ -483,6 +483,7 @@ def main():
     cases = []
     errors = []
     seen_ids = {}
+    skipped = []
     for src in srcs:
         wb = openpyxl.load_workbook(src, data_only=True)
         for name in wb.sheetnames:
@@ -497,10 +498,14 @@ def main():
                     if comic:
                         case["comic"] = comic
                     cid = case.get("id")
-                    if cid in seen_ids:
-                        print(f"WARNING: duplicate case id {cid} in {os.path.basename(src)} "
-                              f"(first seen in {seen_ids[cid]}) - keeping both")
-                    elif cid:
+                    if cid and cid in seen_ids:
+                        reason = (f"duplicate id, already loaded from {seen_ids[cid]} "
+                                  f"(sheet '{name}' in {os.path.basename(src)})")
+                        print(f"SKIPPED due to duplicate id: {cid} - {reason}. "
+                              f"Please check this id, it is duplicated.")
+                        skipped.append((cid, reason))
+                        continue
+                    if cid:
                         seen_ids[cid] = os.path.basename(src)
                     cases.append(case)
             except Exception as e:
@@ -522,6 +527,9 @@ def main():
     complete_count = len(cases) - len(incomplete)
 
     print(f"\nExtracted {len(cases)} usecase(s) -> {out}")
+    print(f"Summary: {len(cases)} passed, {len(skipped)} skipped")
+    for cid, reason in skipped:
+        print(f"  skipped {cid}: {reason}")
     if errors:
         print(f"\n{len(errors)} sheet(s) failed extraction:")
         for e in errors:
