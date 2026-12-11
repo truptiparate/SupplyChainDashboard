@@ -14,7 +14,8 @@ of how many usecases were extracted and flags any usecase missing details,
 decisions, or per-decision KPI data.
 
 Re-run this script any time the source Excel is updated:
-    python3 extract.py <path_to_xlsx> <output_json_path>
+    python3 extract.py [<xlsx> ...] <output_json_path>
+(no xlsx given -> data/source*.xlsx in numeric order; cases keep that file order)
 """
 import sys
 import os
@@ -455,27 +456,60 @@ def validate_case(case):
     return issues
 
 
-def main():
-    src = sys.argv[1] if len(sys.argv) > 1 else "/mnt/user-data/uploads/UpdatedTemplateNew.xlsx"
-    out = sys.argv[2] if len(sys.argv) > 2 else "cases.json"
+SOURCE_RE = re.compile(r"^source(\d*)\.xlsx$", re.IGNORECASE)
 
-    wb = openpyxl.load_workbook(src, data_only=True)
+
+def discover_sources():
+    """data/source.xlsx, source1.xlsx, source2.xlsx ... in numeric order."""
+    data_dir = os.path.join(SCRIPT_DIR, "..", "data")
+    found = []
+    for fn in os.listdir(data_dir):
+        m = SOURCE_RE.match(fn)
+        if m:
+            found.append((int(m.group(1) or 0), os.path.join(data_dir, fn)))
+    return [path for _, path in sorted(found)]
+
+
+def main():
+    # Usage: extract.py [source.xlsx ...] [out.json]
+    # .xlsx args are sources, read in the order given; with none, data/source*.xlsx
+    # is auto-discovered. A .json arg is the output path.
+    args = sys.argv[1:]
+    out = next((a for a in args if a.lower().endswith(".json")), "cases.json")
+    srcs = [a for a in args if a.lower().endswith(".xlsx")] or discover_sources()
+    if not srcs:
+        sys.exit("No source .xlsx files given or found in data/")
+
     cases = []
     errors = []
-    for name in wb.sheetnames:
-        if any(s in name.lower() for s in SKIP_SHEET_SUBSTRINGS):
-            continue
-        ws = wb[name]
-        try:
-            case = extract_case(ws)
-            if case:
-                case["_sheet_name"] = name
-                comic = find_comic(case.get("id"))
-                if comic:
-                    case["comic"] = comic
-                cases.append(case)
-        except Exception as e:
-            errors.append({"sheet": name, "error": str(e)})
+    seen_ids = {}
+    skipped = []
+    for src in srcs:
+        wb = openpyxl.load_workbook(src, data_only=True)
+        for name in wb.sheetnames:
+            if any(s in name.lower() for s in SKIP_SHEET_SUBSTRINGS):
+                continue
+            ws = wb[name]
+            try:
+                case = extract_case(ws)
+                if case:
+                    case["_sheet_name"] = name
+                    comic = find_comic(case.get("id"))
+                    if comic:
+                        case["comic"] = comic
+                    cid = case.get("id")
+                    if cid and cid in seen_ids:
+                        reason = (f"duplicate id, already loaded from {seen_ids[cid]} "
+                                  f"(sheet '{name}' in {os.path.basename(src)})")
+                        print(f"SKIPPED due to duplicate id: {cid} - {reason}. "
+                              f"Please check this id, it is duplicated.")
+                        skipped.append((cid, reason))
+                        continue
+                    if cid:
+                        seen_ids[cid] = os.path.basename(src)
+                    cases.append(case)
+            except Exception as e:
+                errors.append({"sheet": name, "file": os.path.basename(src), "error": str(e)})
 
     with open(out, "w") as f:
         json.dump({"cases": cases, "errors": errors}, f, indent=2, default=str)
@@ -493,6 +527,9 @@ def main():
     complete_count = len(cases) - len(incomplete)
 
     print(f"\nExtracted {len(cases)} usecase(s) -> {out}")
+    print(f"Summary: {len(cases)} passed, {len(skipped)} skipped")
+    for cid, reason in skipped:
+        print(f"  skipped {cid}: {reason}")
     if errors:
         print(f"\n{len(errors)} sheet(s) failed extraction:")
         for e in errors:
