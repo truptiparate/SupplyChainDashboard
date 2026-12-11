@@ -1,0 +1,48 @@
+# Task log — done and backlog
+
+Running record of what has been built and what is still open. Update it
+whenever a task is finished or a new one is agreed: move rows from
+**Backlog** to **Done** (with the date and pull request) and add new rows at
+the bottom of the right table. IDs are never reused: done tasks are `T##`,
+open items are `O##`.
+
+Last updated: 2026-12-11
+
+## Done
+
+| ID | Task | Details | Area | PR | Completed |
+|---|---|---|---|---|---|
+| T01 | Bring working branch up to date with main | Synced with latest main and built on the Phase 3 voyage-page work (#6), where Your call / Impact / Route live. | Setup | #7 | 2026-11-29 |
+| T02 | Turn "Your call" into a multiple-choice quiz | Replaced the free-text box with MCQ options (the company's scored decisions): right/wrong, every option's score, "Guess again", jump to Decision lab. | Case page | #7 | 2026-11-29 |
+| T03 | Show Impact headline numbers for all 21 cases | Four stat tiles per case (some with before/after bars) in `src/data/impact.js`, ported from the prototype. Hand-entered — see O3. | Case page | #7 | 2026-11-29 |
+| T04 | Redesign "The route" as a simple flow diagram | Small stop boxes in Source → Make → Move → Sell columns, animated links, 3-step timeline (normal → trigger → effect). Logic in `src/data/flow.js`. Vertical on phones. | Case page | #7 | 2026-11-29 |
+| T05 | Hide Normal KPI conditions from the route | KPIs and long narrative moved into collapsed folds in Case file. | Case page | #7 | 2026-11-29 |
+| T06 | Make the case page full width | Content column 820px → 1180px (prototype width), prototype section headings. | Layout | #7 | 2026-11-29 |
+| T07 | Remove unused code | Prediction-notes state, `KVList`, dead CSS from the old layout. | Code quality | #7 | 2026-11-29 |
+| T08 | Collapsible top bar, closed by default | Islands fill the screen; floating "Menu" button (shows active difficulty filter as a badge) opens it, "Hide" closes it; hidden bar not reachable by Tab. | Navigation | #7 | 2026-11-29 |
+| T09 | Move the map compass | Moved down so the Menu button doesn't cover it. | Navigation | #7 | 2026-11-29 |
+| T10 | Research a free supply chain facts API | None suitable (only general trivia or paid freight-data APIs); chose a bundled, hand-written facts file. | Facts | — | 2026-11-30 |
+| T11 | Draft sample facts for review | 10 sample facts with concept tags and sources, for tone approval. | Facts | — | 2026-11-30 |
+| T12 | Write the full fact set | 40 short facts with sources in `src/data/facts.js`, 20 concepts with one-line explanations. | Facts | #8 | 2026-12-07 |
+| T13 | Add "You're learning" concept line | Names the concept each fact teaches, only where one fits (39 of 40 facts). | Facts | #8 | 2026-12-07 |
+| T14 | Add "See it happen" case links | Every one of the 21 cases is linked by at least one fact. | Facts | #8 | 2026-12-07 |
+| T15 | Show facts across the dashboard | Sea chart (floating card), Logbook (banner), every case page, "no data yet" fallbacks. A "no cases match" placement isn't possible: filters fade cards, never hide them. | Facts | #8 | 2026-12-07 |
+| T16 | Make the map fact card minimisable | × shrinks it to a "Did you know?" pill; the pill reopens with a new fact. | Facts | #8 | 2026-12-07 |
+| T17 | Fix repeated-fact bug | Never the same fact twice in a row (verified over 20 reloads). | Facts | #8 | 2026-12-07 |
+| T18 | Re-open facts work as a new PR | #7 merged before the facts commit was pushed; rebased onto main as #8. | Setup | #8 | 2026-12-07 |
+| T19 | Test in the browser | All 21 cases at 1440px and 390px; no console errors. | Testing | #7, #8 | 2026-12-07 |
+| T20 | Update CLAUDE.md | Documented impact.js, flow.js, facts.js, each case-page section, top bar and facts behaviour. | Docs | #7, #8 | 2026-12-07 |
+| T21 | Explain and verify the Impact numbers | Hand-picked from workbook text into `impact.js`; all 84 numbers found in their case's workbook text. | Data | — | 2026-12-07 |
+| T22 | Keep this task log in the repo | Added `TASKS.md` so the done/backlog record survives between sessions. | Docs | — | 2026-12-11 |
+
+## Backlog
+
+| ID | Task | Details | Area | Status | Priority | Next step |
+|---|---|---|---|---|---|---|
+| O1 | Fact-check 3 commonly quoted figures | Renesas ~40% of car microcontrollers (2011); ~30,000 parts in a car; almost all exported bananas are Cavendish. Edit in `src/data/facts.js`. | Facts | To do | High | Before students use the dashboard |
+| O2 | Review all facts and Impact tile labels | Read the 40 facts and 84 Impact tiles against their source/case. | Content review | To do | Medium | |
+| O3 | Decide: move headline numbers into Excel? | Add a small "Headline numbers" table to each case sheet so editing Excel updates the Impact tiles (today `impact.js` is edited by hand). | Data | Decision needed | Medium | Decide yes/no |
+| O4 | Fill missing disruption details for FIB-020 and FIB-021 | Extractor flags both sheets as missing disruption details. | Data | To do | Medium | Update `data/source.xlsx`, then `npm run extract` |
+| O5 | Impact numbers + a fact for every new case | New cases need 4 rows in `impact.js` (or the Excel table, if O3) and ideally a linked fact in `facts.js`. | Process | Ongoing | Low | Each time a case is added |
+| O6 | Comic artwork for remaining cases | Cases without a comic folder show generated placeholder panels. | Content | Backlog | Low | Add `public/comics/<id>/`, then `npm run extract` |
+| O7 | (Optional) Remember top-bar open/closed state | Top bar always starts closed on page load. | Navigation | Backlog | Low | |
