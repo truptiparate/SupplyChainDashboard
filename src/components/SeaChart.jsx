@@ -214,10 +214,11 @@ function drawSeaTraffic(svgEl, W) {
     mover(g, WAKE + shipShape(R), d, 16 + (i % 5) * 2, (-R() * 16).toFixed(1), { scale: 0.8, park: 0.55 });
   });
 }
-function drawIslandTraffic(svgEl, W, zoomed) {
-  const R = rng("trucks"), g = el("g", { class: "sc-traffic" }, svgEl);
+function drawIslandTraffic(svgEl, W) {
+  const R = rng("trucks"), all = el("g", { class: "sc-traffic" }, svgEl);
   W.names.forEach((name, i) => {
-    if (name === zoomed) return; // keep the open island clear for its ports
+    // one group per island, hidden while that island is open so its ports stay clear
+    const g = el("g", { class: "sc-trucks", "data-ind": name }, all);
     const p = W.IND[name], rx = R_ISL * 0.7, ry = R_ISL * 0.52, cy = p.y + 8;
     const d = `M${p.x + rx},${cy} A${rx},${ry} 0 1,1 ${p.x - rx},${cy} A${rx},${ry} 0 1,1 ${p.x + rx},${cy}`;
     el("path", { class: "sc-road", d }, g);
@@ -245,13 +246,14 @@ const SHIP_SVG = `<g class="sc-bob"><path d="M-30,6 Q-40,16 -52,12" stroke="#FFF
   <rect x="-18" y="-9" width="10" height="9" fill="#FFC83D" stroke="#0E2A3B" stroke-width="2"/><rect x="-7" y="-9" width="10" height="9" fill="#4FA8F0" stroke="#0E2A3B" stroke-width="2"/><rect x="4" y="-9" width="10" height="9" fill="#5CC98A" stroke="#0E2A3B" stroke-width="2"/>
   <rect x="15" y="-15" width="7" height="15" fill="#FFFFFF" stroke="#0E2A3B" stroke-width="2"/></g>`;
 
-export default function SeaChart({ cases, visibleIds, onOpen }) {
+export default function SeaChart({ cases, visibleIds, onOpen, hidden = false }) {
   const stageRef = useRef(null);
   const scrollRef = useRef(null);
   const svgRef = useRef(null);
   const tipRef = useRef(null);
   const onOpenRef = useRef(onOpen);
   const visibleRef = useRef(visibleIds);
+  const hiddenRef = useRef(hidden);
   const apiRef = useRef({});
   const [zoomed, setZoomed] = useState(lastIsland);
   const [world, setWorld] = useState(null);
@@ -264,7 +266,7 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
     setWorld(W);
     if (lastIsland && !W.byInd[lastIsland]) lastIsland = null;
     let zoom = lastIsland;
-    let ship = null, sailing = false, camAnim = 0, alive = true;
+    let ship = null, sailing = false, busy = false, camAnim = 0, alive = true, pinsG = null;
     let shipPos = lastShip?.pos || { x: HQ.x + 70, y: HQ.y + 26 };
     let shipScale = lastShip?.scale || 1, shipFlip = lastShip?.flip || false;
     let kbNav = false;
@@ -294,11 +296,12 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
       });
     }
 
+    // Draws the whole chart. Runs once per mount: zooming in and out only
+    // toggles classes and redraws the open island's ports (applyZoom), so
+    // nothing restarts or blinks mid-zoom.
     function buildMap() {
       svgEl.innerHTML = "";
       svgEl.setAttribute("viewBox", vbStr(zoom ? islandVB(zoom) : worldVB()));
-      svgEl.classList.toggle("zoomed", !!zoom);
-      scrollRef.current?.classList.toggle("zoom", !!zoom);
       seaDefs(el("defs", {}, svgEl));
       const WB = W.WB, B = { x: WB.x - 800, y: WB.y - 600, w: WB.w + 1600, h: WB.h + 1200 };
       el("rect", { x: B.x, y: B.y, width: B.w, height: B.h, fill: "url(#scSeaGrad)" }, svgEl);
@@ -356,7 +359,7 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
       el("text", { x: 54, y: 16.5, "text-anchor": "middle", fill: "#FFFFFF", "font-family": "Bricolage Grotesque, sans-serif", "font-weight": 700, "font-size": 13 }, hf).textContent = "Harbour HQ";
 
       W.names.forEach((name, ii) => drawIsland(name, ii));
-      drawIslandTraffic(svgEl, W, zoom);
+      drawIslandTraffic(svgEl, W);
 
       const birds = el("g", { class: "sc-world-only" }, svgEl);
       [[0.1, 0.12, 0], [0.35, 0.62, -6], [0.7, 0.5, -12]].forEach(([fx, fy, dl]) => {
@@ -368,17 +371,27 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
       });
 
       W.names.forEach((name) => { if (!visited(name) && name !== zoom) drawMist(name); });
-      const pinsG = el("g", { class: "sc-pins" }, svgEl);
-      if (zoom) W.byInd[zoom].forEach((c) => drawPin(pinsG, c));
+      pinsG = el("g", { class: "sc-pins" }, svgEl);
       drawAirTraffic(svgEl, W);
       el("g", { class: "sc-fx" }, svgEl);
       drawShip();
+      applyZoom(zoom);
+    }
+
+    // Shows one island's ports (or none) without touching the rest of the chart.
+    function applyZoom(name) {
+      svgEl.classList.toggle("zoomed", !!name);
+      scrollRef.current?.classList.toggle("zoom", !!name);
+      svgEl.querySelectorAll(".sc-island").forEach((g) => g.classList.toggle("active", g.dataset.ind === name));
+      svgEl.querySelectorAll(".sc-trucks").forEach((g) => g.classList.toggle("off", g.dataset.ind === name));
+      pinsG.innerHTML = "";
+      if (name) W.byInd[name].forEach((c) => drawPin(pinsG, c));
       applyDim();
     }
 
     function drawIsland(name, ii) {
-      const p = W.IND[name], list = W.byInd[name], r = R_ISL, active = zoom === name;
-      const g = el("g", { class: "sc-island" + (active ? " active" : ""), "data-ind": name }, svgEl);
+      const p = W.IND[name], list = W.byInd[name], r = R_ISL;
+      const g = el("g", { class: "sc-island", "data-ind": name }, svgEl);
       el("circle", { cx: p.x, cy: p.y, r: r * 1.6, fill: "url(#scShoal)" }, g);
       const sf = el("path", { class: "sc-surf", d: blobPath(p.x, p.y, r * 1.08, name) }, g);
       sf.style.setProperty("--dl", -ii * 0.4 + "s");
@@ -386,9 +399,9 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
       el("path", { d: blobPath(p.x, p.y, r, name), fill: "#F1E3BE", filter: "url(#scSoft)" }, g);
       el("path", { d: blobPath(p.x, p.y + 3, r * 0.86, name), fill: p.color }, g);
       el("path", { d: blobPath(p.x - 6, p.y - 2, r * 0.55, name + "in"), fill: "#FFFFFF", opacity: 0.16 }, g);
-      // world view: a dot per case, ringed in its difficulty colour
-      if (!active) {
-        const dots = el("g", { "pointer-events": "none" }, g), dr = list.length > 12 ? 5 : 6.5;
+      // world view: a dot per case, ringed in its difficulty colour (hidden while the island is open)
+      {
+        const dots = el("g", { class: "sc-dots", "pointer-events": "none" }, g), dr = list.length > 12 ? 5 : 6.5;
         portSpots(p, list.length).forEach((s, i) => {
           const c = list[i];
           el("circle", {
@@ -406,7 +419,7 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
       const cb = el("g", { transform: `translate(${p.x + r * 0.95},${p.y + r * 0.55})`, class: "sc-count" }, g);
       el("circle", { r: 17, fill: "#FFFFFF", stroke: "#0E2A3B", "stroke-width": 2.5 }, cb);
       el("text", { y: 5, "text-anchor": "middle", fill: "#0E2A3B", "font-family": "JetBrains Mono, monospace", "font-weight": 700, "font-size": 14 }, cb).textContent = list.length;
-      if (!active) {
+      {
         const hit = el("path", {
           class: "sc-isl-hit", d: blobPath(p.x, p.y, r * 1.1, name), fill: "transparent", tabindex: 0, role: "button",
           "aria-label": `${name} island, ${list.length} case${list.length === 1 ? "" : "s"}${visited(name) ? "" : ", not explored yet"}. Open the island.`,
@@ -463,7 +476,8 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
       const f = { x: f0[0], y: f0[1], w: f0[2], h: f0[3] };
       cancelAnimationFrame(camAnim);
       if (reduceMotion()) { svgEl.setAttribute("viewBox", vbStr(to)); then && then(); return; }
-      const t0 = performance.now(), D = 750;
+      svgEl.classList.add("moving"); // pauses waves/surf/foam while every frame is repainted
+      const t0 = performance.now(), D = 700;
       const step = (now) => {
         if (!alive) return;
         const t = Math.min(1, (now - t0) / D), e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -473,7 +487,7 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
         const lh = f.h * k * (1 + ((to.h / to.w) * (f.w / f.h) - 1) * e);
         svgEl.setAttribute("viewBox", vbStr({ x: cx - lw / 2, y: cy - lh / 2, w: lw, h: lh }));
         if (t < 1) camAnim = requestAnimationFrame(step);
-        else { svgEl.setAttribute("viewBox", vbStr(to)); then && then(); }
+        else { svgEl.setAttribute("viewBox", vbStr(to)); svgEl.classList.remove("moving"); then && then(); }
       };
       camAnim = requestAnimationFrame(step);
     }
@@ -482,32 +496,38 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
       lastIsland = name;
       setZoomed(name);
     }
+    // Runs fns in parallel, calls done once all of them have finished.
+    function together(fns, done) {
+      let left = fns.length;
+      busy = true;
+      fns.forEach((f) => f(() => { if (--left === 0) { busy = false; done && done(); } }));
+    }
     function visitIsland(name, then) {
-      if (sailing) return;
+      if (busy || sailing) return;
       hideTip();
       if (zoom === name) return then && then();
-      sailShip(islandDock(name), 1, () => {
-        setZoom(name);
-        markIslandVisited(name);
-        svgEl.querySelector(`.sc-mist[data-ind="${CSS.escape(name)}"]`)?.classList.add("clearing");
-        scrollRef.current?.classList.add("zoom");
-        moveCamera(islandVB(name), () => {
-          buildMap();
-          if (kbNav && !then) svgEl.querySelector(".sc-pin:not(.dim)")?.focus({ preventScroll: true });
-          then && then();
-        });
+      setZoom(name);
+      markIslandVisited(name);
+      const mist = svgEl.querySelector(`.sc-mist[data-ind="${CSS.escape(name)}"]`);
+      if (mist) { mist.classList.add("clearing"); setTimeout(() => mist.remove(), 800); }
+      applyZoom(name);
+      together([
+        (d) => sailShip(islandDock(name), portShipScale(W.byInd[name][0].id), d, 900),
+        (d) => moveCamera(islandVB(name), d),
+      ], () => {
+        if (kbNav && !then) svgEl.querySelector(".sc-pin:not(.dim)")?.focus({ preventScroll: true });
+        then && then();
       });
     }
     function leaveIsland() {
-      if (!zoom || sailing) return;
+      if (!zoom || busy || sailing) return;
       const name = zoom;
       setZoom(null);
-      shipPos = islandDock(name);
-      shipScale = 1;
-      lastShip = { pos: shipPos, scale: 1, flip: shipFlip };
-      buildMap();
-      svgEl.setAttribute("viewBox", vbStr(islandVB(name)));
-      moveCamera(worldVB(), () => {
+      applyZoom(null);
+      together([
+        (d) => sailShip(islandDock(name), 1, d, 700),
+        (d) => moveCamera(worldVB(), d),
+      ], () => {
         if (kbNav) svgEl.querySelector(`.sc-island[data-ind="${CSS.escape(name)}"] .sc-isl-hit`)?.focus({ preventScroll: true });
       });
     }
@@ -515,7 +535,6 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
     /* ---- ship ---- */
     function drawShip() {
       if (!zoom) shipScale = 1;
-      else if (shipScale === 1) shipScale = portShipScale(W.byInd[zoom][0].id);
       ship = el("g", { class: "sc-ship", "pointer-events": "none" }, svgEl);
       ship.innerHTML = SHIP_SVG;
       placeShip(shipPos.x, shipPos.y, shipFlip);
@@ -523,15 +542,16 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
     function placeShip(x, y, flip) {
       ship.setAttribute("transform", `translate(${x},${y}) scale(${(flip ? -1 : 1) * shipScale},${shipScale})`);
     }
-    function sailShip(end, scale, done) {
-      const start = { ...shipPos }, dist = Math.hypot(end.x - start.x, end.y - start.y) / scale;
-      const fin = () => { shipPos = end; sailing = false; lastShip = { pos: end, scale, flip: shipFlip }; done && done(); };
+    // The ship grows or shrinks on the way (it is drawn smaller inside an island).
+    function sailShip(end, scale, done, maxDur = 900) {
+      const start = { ...shipPos }, s0 = shipScale, dist = Math.hypot(end.x - start.x, end.y - start.y) / Math.min(scale, s0);
+      const fin = () => { shipPos = end; shipScale = scale; sailing = false; lastShip = { pos: end, scale, flip: shipFlip }; done && done(); };
       shipFlip = end.x < start.x - 1 ? true : end.x > start.x + 1 ? false : shipFlip;
-      shipScale = scale;
-      if (dist < 4 || reduceMotion()) { placeShip(end.x, end.y, shipFlip); return fin(); }
+      if ((dist < 4 && Math.abs(scale - s0) < 0.01) || reduceMotion()) { shipScale = scale; placeShip(end.x, end.y, shipFlip); return fin(); }
       sailing = true;
       const cx = (start.x + end.x) / 2 + (end.y - start.y) * 0.2, cy = (start.y + end.y) / 2 - (end.x - start.x) * 0.2;
-      const dur = Math.min(1300, 380 + dist * 0.8), t0 = performance.now();
+      const dur = Math.min(maxDur, 300 + dist * 0.6), t0 = performance.now();
+      let frame = 0;
       if (!zoom) ensureVisible(end);
       const fx = svgEl.querySelector(".sc-fx");
       const stepF = (now) => {
@@ -539,9 +559,10 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
         const t = Math.min(1, (now - t0) / dur), e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
         const x = (1 - e) ** 2 * start.x + 2 * (1 - e) * e * cx + e * e * end.x;
         const y = (1 - e) ** 2 * start.y + 2 * (1 - e) * e * cy + e * e * end.y;
+        shipScale = s0 + (scale - s0) * e;
         placeShip(x, y, shipFlip);
-        if (fx && Math.random() < 0.5) {
-          const b = el("circle", { cx: x + (shipFlip ? 26 : -26) * scale, cy: y + 10 * scale, r: 3 * scale, fill: "#FFFFFF", opacity: 0.8 }, fx);
+        if (fx && frame++ % 4 === 0) { // a splash every few frames is plenty
+          const b = el("circle", { cx: x + (shipFlip ? 26 : -26) * shipScale, cy: y + 10 * shipScale, r: 3 * shipScale, fill: "#FFFFFF", opacity: 0.8 }, fx);
           b.animate([{ opacity: 0.8 }, { opacity: 0 }], { duration: 700 }).onfinish = () => b.remove();
         }
         if (t < 1) requestAnimationFrame(stepF);
@@ -550,11 +571,11 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
       requestAnimationFrame(stepF);
     }
     function sailTo(c) {
-      if (sailing) return;
+      if (sailing || busy) return;
       hideTip();
       const name = islandOf(c);
       if (zoom !== name) return visitIsland(name, () => sailTo(c));
-      sailShip(dockAt(c.id), portShipScale(c.id), () => onOpenRef.current(c.id));
+      sailShip(dockAt(c.id), portShipScale(c.id), () => onOpenRef.current(c.id), 550);
     }
     function ensureVisible(p) {
       const sc = scrollRef.current;
@@ -591,17 +612,17 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
     }
     function hideTip() { if (tipRef.current) tipRef.current.hidden = true; }
 
-    const onKey = (e) => { if (e.key === "Escape" && zoom) { e.preventDefault(); leaveIsland(); } };
+    const onKey = (e) => { if (e.key === "Escape" && zoom && !hiddenRef.current) { e.preventDefault(); leaveIsland(); } };
     let rz = 0;
     const onResize = () => {
       cancelAnimationFrame(rz);
-      rz = requestAnimationFrame(() => { if (zoom && !sailing) svgEl.setAttribute("viewBox", vbStr(islandVB(zoom))); });
+      rz = requestAnimationFrame(() => { if (zoom && !busy && !hiddenRef.current) svgEl.setAttribute("viewBox", vbStr(islandVB(zoom))); });
     };
     addEventListener("keydown", onKbd);
     addEventListener("pointerdown", onPtr);
     addEventListener("keydown", onKey);
     addEventListener("resize", onResize);
-    apiRef.current = { leaveIsland, applyDim };
+    apiRef.current = { leaveIsland, applyDim, onResize, hideTip };
     buildMap();
 
     return () => {
@@ -615,6 +636,14 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
     };
   }, [cases]);
 
+  // The chart stays mounted under an open case (App hides it), so coming back
+  // is instant. Refit the island view in case the window changed meanwhile.
+  useEffect(() => {
+    hiddenRef.current = hidden;
+    if (hidden) apiRef.current.hideTip?.();
+    else apiRef.current.onResize?.();
+  }, [hidden]);
+
   // Dim cases outside the difficulty filter without rebuilding the chart.
   useEffect(() => {
     visibleRef.current = visibleIds;
@@ -624,7 +653,7 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
   const zList = zoomed && world?.byInd[zoomed];
 
   return (
-    <div className="sc-stage" ref={stageRef}>
+    <div className="sc-stage" ref={stageRef} hidden={hidden}>
       <div className="sc-mapscroll" ref={scrollRef}>
         <svg ref={svgRef} className="sc-map" preserveAspectRatio="xMidYMid meet" role="application"
           aria-label="Sea chart of case studies. Each island is an industry; open one to see its cases." />
@@ -680,6 +709,12 @@ const SEA_CSS = `
 .sc-world-only,.sc-flag,.sc-count{transition:opacity .4s;}
 .sc-map.zoomed .sc-world-only,.sc-map.zoomed .sc-flag,.sc-map.zoomed .sc-count{opacity:0;}
 .sc-dot{transition:opacity .2s;}
+.sc-dots{transition:opacity .3s;}
+.sc-island.active .sc-dots{opacity:0;}
+.sc-island.active .sc-isl-hit,.sc-trucks.off{display:none;}
+.sc-pins .sc-pin{animation:scPinIn .35s ease-out .3s backwards;}
+@keyframes scPinIn{from{opacity:0}to{opacity:1}}
+.sc-map.moving *{animation-play-state:paused!important;}
 .sc-dot.dim{opacity:.25;}
 .sc-mist{transition:opacity .7s;}
 .sc-mist.clearing{opacity:0;}

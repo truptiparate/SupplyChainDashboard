@@ -1122,6 +1122,9 @@ export default function App() {
       </div>
 
       <main className="main-stage">
+        {/* The sea chart stays mounted (just hidden) while a case is open, so
+            going back is instant instead of redrawing the whole map. */}
+        {view === "chart" && <SeaChart cases={CASES} visibleIds={visibleIds} onOpen={openCase} hidden={!!selectedCase} />}
         {selectedCase ? (
           <CaseDetail
             key={selectedCase.id}
@@ -1133,7 +1136,6 @@ export default function App() {
           />
         ) : view === "chart" ? (
           <>
-            <SeaChart cases={CASES} visibleIds={visibleIds} onOpen={openCase} />
             {mapFactMin ? (
               <button className="fact-pill" onClick={() => setMapFactMin(false)} aria-label="Show a supply chain fact">
                 <Icon name="bulb" size={15} /> Did you know?

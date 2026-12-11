@@ -35,6 +35,7 @@ Last updated: 2026-12-11
 | T21 | Explain and verify the Impact numbers | Hand-picked from workbook text into `impact.js`; all 84 numbers found in their case's workbook text. | Data | — | 2026-12-07 |
 | T22 | Keep this task log in the repo | Added `TASKS.md` so the done/backlog record survives between sessions. | Docs | — | 2026-12-11 |
 | T23 | Island map that scales to 40-50 cases | Same-size islands laid out automatically (second ring past 12 industries), a dot per case in its difficulty colour, case-count badge, hover tooltip per difficulty, nearest-neighbour shipping lanes, click to zoom into an island and see its ports, "← All islands"/Esc, back from a case lands on the same island, mist over unopened islands. New industries get their own island automatically. No stars (user's call). Tested with 50 cases / 17 industries / 20 on one island. | Sea chart | branch `claude/island-map` | 2026-12-11 |
+| T24 | Smoother, faster sea chart | Zooming no longer redraws the whole map (it caused the flicker); ship and camera move together, so opening an island takes about 1 s instead of 1.8 s; shorter sail to a port; the map stays loaded under an open case so going back is instant; background animations pause while the camera moves. | Sea chart | branch `claude/island-map` | 2026-12-11 |
 
 ## Backlog
 
