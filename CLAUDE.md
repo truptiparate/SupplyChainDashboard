@@ -36,6 +36,7 @@ src/
   components/            <- Icon, SeaChart (map home view), Logbook (list home view)
   App.jsx                <- voyage page + app shell, and a `CSS` template-literal of styles
   main.jsx               <- React DOM mount point
+TASKS.md                 <- running log of done tasks (T##) and backlog (O##) — keep it updated
 index.html               <- Vite entry HTML
 vite.config.js            <- React plugin + vite-plugin-singlefile (see below)
 package.json
@@ -251,6 +252,12 @@ Branded "Future Industry in a Box," light/colorful theme (all CSS is in the
   from free-text values like "Low"/"Very High"/"Reduced" — a heuristic, not
   perfectly reliable in every metric context (e.g. "High" is good for Quality
   but bad for Cost).
+
+## Task log
+
+`TASKS.md` is the running record of what's been built and what's in the
+backlog. When you finish a task, move it to **Done** with the date and PR;
+when a new follow-up is agreed, add it to **Backlog**. Never reuse an ID.
 
 ## Decisions already made with the user (don't re-litigate without reason)
 
