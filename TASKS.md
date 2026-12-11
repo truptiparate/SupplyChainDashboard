@@ -36,6 +36,7 @@ Last updated: 2026-12-11
 | T22 | Keep this task log in the repo | Added `TASKS.md` so the done/backlog record survives between sessions. | Docs | — | 2026-12-11 |
 | T23 | Island map that scales to 40-50 cases | Same-size islands laid out automatically (second ring past 12 industries), a dot per case in its difficulty colour, case-count badge, hover tooltip per difficulty, nearest-neighbour shipping lanes, click to zoom into an island and see its ports, "← All islands"/Esc, back from a case lands on the same island, mist over unopened islands. New industries get their own island automatically. No stars (user's call). Tested with 50 cases / 17 industries / 20 on one island. | Sea chart | branch `claude/island-map` | 2026-12-11 |
 | T24 | Smoother, faster sea chart | Zooming no longer redraws the whole map (it caused the flicker); ship and camera move together, so opening an island takes about 1 s instead of 1.8 s; shorter sail to a port; the map stays loaded under an open case so going back is instant; background animations pause while the camera moves. | Sea chart | branch `claude/island-map` | 2026-12-11 |
+| T25 | Lighter sea chart graphics | Removed 5 decorations (agreed with the user) that cost the most to draw: island drop shadows, drifting light ripples, map grid lines, sparkles, and pulsing surf rings. Work per frame roughly halved (zoom ~51-62 ms → ~25 ms, idle ~39-48 ms → ~18 ms in a test browser). | Sea chart | branch `claude/island-map` | 2026-12-11 |
 
 ## Backlog
 

@@ -180,10 +180,7 @@ function seaDefs(defs) {
     <radialGradient id="scSeaGrad" cx="50%" cy="50%" r="80%"><stop offset="0" stop-color="#6CCBDD"/><stop offset=".55" stop-color="#46B2D0"/><stop offset="1" stop-color="#2A8DB5"/></radialGradient>
     <radialGradient id="scShoal"><stop offset=".45" stop-color="#B6ECEB" stop-opacity=".95"/><stop offset=".75" stop-color="#8EDDE3" stop-opacity=".55"/><stop offset="1" stop-color="#8EDDE3" stop-opacity="0"/></radialGradient>
     <radialGradient id="scMistGrad"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".95"/><stop offset=".6" stop-color="#F4FBFC" stop-opacity=".8"/><stop offset="1" stop-color="#F4FBFC" stop-opacity="0"/></radialGradient>
-    <pattern id="scCaust" width="120" height="120" patternUnits="userSpaceOnUse">
-      <path d="M0,30 C20,18 40,42 60,30 S100,18 120,30 M0,90 C20,78 40,102 60,90 S100,78 120,90 M30,0 C18,20 42,40 30,60 S18,100 30,120 M90,0 C78,20 102,40 90,60 S78,100 90,120" fill="none" stroke="#FFFFFF" stroke-width="1.4" opacity=".16"/>
-    </pattern>
-    <filter id="scSoft" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="5" stdDeviation="5" flood-color="#0E4A66" flood-opacity=".35"/></filter>`;
+`;
 }
 // Each island trades with its two nearest neighbours; feeder ships run from HQ.
 function drawSeaTraffic(svgEl, W) {
@@ -305,13 +302,8 @@ export default function SeaChart({ cases, visibleIds, onOpen, hidden = false }) 
       seaDefs(el("defs", {}, svgEl));
       const WB = W.WB, B = { x: WB.x - 800, y: WB.y - 600, w: WB.w + 1600, h: WB.h + 1200 };
       el("rect", { x: B.x, y: B.y, width: B.w, height: B.h, fill: "url(#scSeaGrad)" }, svgEl);
-      const cg = el("g", { class: "sc-caustics" }, svgEl);
-      el("rect", { x: B.x, y: B.y, width: B.w + 400, height: B.h + 400, fill: "url(#scCaust)" }, cg);
-      const grid = el("g", { stroke: "#FFFFFF", "stroke-width": 1, opacity: 0.14 }, svgEl);
-      for (let x = Math.ceil(B.x / 100) * 100; x < B.x + B.w; x += 100) el("line", { x1: x, y1: B.y, x2: x, y2: B.y + B.h }, grid);
-      for (let y = Math.ceil(B.y / 100) * 100; y < B.y + B.h; y += 100) el("line", { x1: B.x, y1: y, x2: B.x + B.w, y2: y }, grid);
 
-      // waves + glints; density follows the world's size
+      // waves; density follows the world's size
       const R = rng("waves"), wv = el("g", {}, svgEl), nW = Math.round((WB.w * WB.h) / 12000);
       for (let i = 0; i < nW; i++) {
         const x = WB.x - 150 + R() * (WB.w + 300), y = WB.y - 100 + R() * (WB.h + 200);
@@ -320,11 +312,6 @@ export default function SeaChart({ cases, visibleIds, onOpen, hidden = false }) 
         const w = el("path", { class: "sc-wave", d: `M${x},${y} q${7 * s},${-5 * s} ${14 * s},0 t${14 * s},0` }, wv);
         w.style.setProperty("--d", (5 + R() * 5).toFixed(1) + "s");
         w.style.setProperty("--dl", (-R() * 9).toFixed(1) + "s");
-      }
-      for (let i = 0; i < nW / 5; i++) {
-        const g = el("circle", { class: "sc-glint", cx: WB.x + R() * WB.w, cy: WB.y + R() * WB.h, r: 1.6 + R() * 1.6 }, wv);
-        g.style.setProperty("--d", (2.5 + R() * 3).toFixed(1) + "s");
-        g.style.setProperty("--dl", (-R() * 5).toFixed(1) + "s");
       }
 
       // Compass, low enough to clear the floating "Menu" button top-right.
@@ -345,8 +332,7 @@ export default function SeaChart({ cases, visibleIds, onOpen, hidden = false }) 
       // Harbour HQ
       const hq = el("g", {}, svgEl);
       el("circle", { cx: HQ.x, cy: HQ.y, r: 120, fill: "url(#scShoal)" }, hq);
-      el("path", { class: "sc-surf", d: blobPath(HQ.x, HQ.y, 62, "hq") }, hq);
-      el("path", { d: blobPath(HQ.x, HQ.y, 56, "hq"), fill: "#F1E6C8", stroke: "#FFFFFF", "stroke-width": 4, filter: "url(#scSoft)" }, hq);
+      el("path", { d: blobPath(HQ.x, HQ.y, 56, "hq"), fill: "#F1E6C8", stroke: "#FFFFFF", "stroke-width": 4 }, hq);
       const lh = el("g", { transform: `translate(${HQ.x},${HQ.y - 6})` }, hq);
       const beam = el("path", { d: "M0,-19 L150,-62 L150,24Z", fill: "#FFF3B0", opacity: 0.35 }, lh);
       if (!reduceMotion()) beam.innerHTML = '<animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="9s" repeatCount="indefinite"/>';
@@ -358,7 +344,7 @@ export default function SeaChart({ cases, visibleIds, onOpen, hidden = false }) 
       el("rect", { width: 108, height: 24, rx: 12, fill: "#0E2A3B", opacity: 0.88 }, hf);
       el("text", { x: 54, y: 16.5, "text-anchor": "middle", fill: "#FFFFFF", "font-family": "Bricolage Grotesque, sans-serif", "font-weight": 700, "font-size": 13 }, hf).textContent = "Harbour HQ";
 
-      W.names.forEach((name, ii) => drawIsland(name, ii));
+      W.names.forEach((name) => drawIsland(name));
       drawIslandTraffic(svgEl, W);
 
       const birds = el("g", { class: "sc-world-only" }, svgEl);
@@ -389,14 +375,12 @@ export default function SeaChart({ cases, visibleIds, onOpen, hidden = false }) 
       applyDim();
     }
 
-    function drawIsland(name, ii) {
+    function drawIsland(name) {
       const p = W.IND[name], list = W.byInd[name], r = R_ISL;
       const g = el("g", { class: "sc-island", "data-ind": name }, svgEl);
       el("circle", { cx: p.x, cy: p.y, r: r * 1.6, fill: "url(#scShoal)" }, g);
-      const sf = el("path", { class: "sc-surf", d: blobPath(p.x, p.y, r * 1.08, name) }, g);
-      sf.style.setProperty("--dl", -ii * 0.4 + "s");
       el("path", { class: "sc-foam", d: blobPath(p.x, p.y, r * 1.04, name) }, g);
-      el("path", { d: blobPath(p.x, p.y, r, name), fill: "#F1E3BE", filter: "url(#scSoft)" }, g);
+      el("path", { d: blobPath(p.x, p.y, r, name), fill: "#F1E3BE" }, g);
       el("path", { d: blobPath(p.x, p.y + 3, r * 0.86, name), fill: p.color }, g);
       el("path", { d: blobPath(p.x - 6, p.y - 2, r * 0.55, name + "in"), fill: "#FFFFFF", opacity: 0.16 }, g);
       // world view: a dot per case, ringed in its difficulty colour (hidden while the island is open)
@@ -476,7 +460,7 @@ export default function SeaChart({ cases, visibleIds, onOpen, hidden = false }) 
       const f = { x: f0[0], y: f0[1], w: f0[2], h: f0[3] };
       cancelAnimationFrame(camAnim);
       if (reduceMotion()) { svgEl.setAttribute("viewBox", vbStr(to)); then && then(); return; }
-      svgEl.classList.add("moving"); // pauses waves/surf/foam while every frame is repainted
+      svgEl.classList.add("moving"); // pauses waves/foam while every frame is repainted
       const t0 = performance.now(), D = 700;
       const step = (now) => {
         if (!alive) return;
@@ -688,14 +672,8 @@ const SEA_CSS = `
 .sc-mapscroll.zoom .sc-map{min-width:0;min-height:0;}
 .sc-wave{fill:none;stroke:#F4FBFC;stroke-width:2.2;stroke-linecap:round;opacity:0;animation:scWave var(--d,7s) ease-in-out var(--dl,0s) infinite;}
 @keyframes scWave{0%{opacity:0;transform:translateX(0)}30%{opacity:.75}70%{opacity:.6}100%{opacity:0;transform:translateX(26px)}}
-.sc-glint{fill:#FFFFFF;animation:scGlint var(--d,4s) ease-in-out var(--dl,0s) infinite;opacity:0;}
-@keyframes scGlint{0%,100%{opacity:0}50%{opacity:.9}}
 .sc-foam{fill:none;stroke:#F4FBFC;stroke-width:3;stroke-dasharray:6 9;stroke-linecap:round;opacity:.75;animation:scFoam 9s linear infinite;}
 @keyframes scFoam{to{stroke-dashoffset:-150}}
-.sc-surf{fill:none;stroke:#F4FBFC;stroke-width:2;transform-box:fill-box;transform-origin:center;animation:scSurf 3.6s ease-out var(--dl,0s) infinite;}
-@keyframes scSurf{0%{transform:scale(1);opacity:.65}100%{transform:scale(1.12);opacity:0}}
-.sc-caustics{animation:scDrift 26s linear infinite;}
-@keyframes scDrift{to{transform:translate(-120px,-60px)}}
 .sc-bird{fill:none;stroke:#0E2A3B;stroke-width:2.2;stroke-linecap:round;opacity:.55;}
 .sc-lane{fill:none;stroke:#FFFFFF;stroke-width:2.5;stroke-dasharray:2 10;stroke-linecap:round;opacity:.75;animation:scLane 6s linear infinite;}
 @keyframes scLane{to{stroke-dashoffset:-120}}
@@ -745,7 +723,7 @@ const SEA_CSS = `
 .sc-tip .sc-tiers i{width:8px;height:8px;border-radius:50%;display:inline-block;}
 .sc-sig{width:13px;height:10px;vertical-align:-1px;}
 @media (prefers-reduced-motion:reduce){
-  .sc-wave,.sc-glint,.sc-surf,.sc-caustics,.sc-lane,.sc-bob,.sc-mist ellipse,.sc-foam{animation:none!important;}
+  .sc-wave,.sc-lane,.sc-bob,.sc-mist ellipse,.sc-foam{animation:none!important;}
   .sc-wave{opacity:.5;}
 }
 `;
