@@ -34,7 +34,7 @@ src/
     flow.js              <- builds "The route" flow diagram (columns, links, story moments) from case data
     industries.js        <- industry colour/icon taxonomy + `islandOf(c)` (which sea-chart island a case sits on)
     progress.js          <- which islands this browser has opened (localStorage), for the map's mist
-  components/            <- Icon, SeaChart (map home view), Logbook (list home view)
+  components/            <- Icon, SeaChart (map home view), Logbook (list home view), HelpPage
   App.jsx                <- voyage page + app shell, and a `CSS` template-literal of styles
   main.jsx               <- React DOM mount point
 TASKS.md                 <- running log of done tasks (T##) and backlog (O##) — keep it updated
@@ -268,6 +268,14 @@ Branded "Future Industry in a Box," light/colorful theme (all CSS is in the
   hand-written with a `source` field for checking; keep them to one or two
   sentences. There is no "no cases match" empty state to put a fact in —
   filters dim cards rather than hiding them, and every tier has cases.
+- **Help page** (`src/components/HelpPage.jsx`, opened from "Help" in the
+  top bar): how to use the map and a case page, difficulty colours, keyboard
+  shortcuts, a notice that the comic artwork was made with AI, and a
+  feedback button. **The feedback form link goes in `FEEDBACK_URL` at the
+  top of that file**; while it's empty the button reads "Form link coming
+  soon". Help opens over whatever was showing (map or case) and Back returns
+  there. Case pages with real comic artwork show a small "made with the help
+  of AI" note under the Comic heading that links to the page.
 - `ratingTone()`/`toneColor()` color-code rating chips (good/bad/neutral/warn)
   from free-text values like "Low"/"Very High"/"Reduced" — a heuristic, not
   perfectly reliable in every metric context (e.g. "High" is good for Quality

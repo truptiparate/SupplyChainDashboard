@@ -38,6 +38,7 @@ Last updated: 2026-12-11
 | T24 | Smoother, faster sea chart | Zooming no longer redraws the whole map (it caused the flicker); ship and camera move together, so opening an island takes about 1 s instead of 1.8 s; shorter sail to a port; the map stays loaded under an open case so going back is instant; background animations pause while the camera moves. | Sea chart | branch `claude/island-map` | 2026-12-11 |
 | T25 | Lighter sea chart graphics | Removed 5 decorations (agreed with the user) that cost the most to draw: island drop shadows, drifting light ripples, map grid lines, sparkles, and pulsing surf rings. Work per frame roughly halved (zoom ~51-62 ms → ~25 ms, idle ~39-48 ms → ~18 ms in a test browser). | Sea chart | branch `claude/island-map` | 2026-12-11 |
 | T26 | "ChainQuest" name on the sea chart | Added the name under the compass (world view only; it fades out with the compass when an island is open). | Sea chart | branch `claude/island-map` | 2026-12-11 |
+| T27 | Help page | "Help" in the top bar now opens a page: getting started, reading the map, the case page sections, keyboard shortcuts, a notice that the comics were made with AI (also a small note on each case's comic), and a feedback section. | Help | branch `claude/island-map` | 2026-12-11 |
 
 ## Backlog
 
@@ -51,3 +52,4 @@ Last updated: 2026-12-11
 | O6 | Comic artwork for remaining cases | Cases without a comic folder show generated placeholder panels. | Content | Backlog | Low | Add `public/comics/<id>/`, then `npm run extract` |
 | O7 | (Optional) Remember top-bar open/closed state | Top bar always starts closed on page load. | Navigation | Backlog | Low | |
 | O8 | Bigger ports on phones for crowded islands | With ~20 cases on one island, ports are small to tap on a phone (fine on desktop). | Sea chart | Backlog | Low | |
+| O9 | Add the feedback form link | Paste the form URL into `FEEDBACK_URL` in `src/components/HelpPage.jsx`; until then the button reads "Form link coming soon". | Help | Waiting on link | High | |
