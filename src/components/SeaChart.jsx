@@ -321,6 +321,12 @@ export default function SeaChart({ cases, visibleIds, onOpen, hidden = false }) 
       el("path", { d: "M0,-48 L8,0 L-8,0Z", fill: "#FFC83D" }, cp);
       el("path", { d: "M-48,0 L0,-6 L48,0 L0,6Z", fill: "#FFFFFF", opacity: 0.85 }, cp);
       el("text", { y: -58, "text-anchor": "middle", fill: "#0E2A3B", "font-family": "Bricolage Grotesque, sans-serif", "font-weight": 800, "font-size": 16 }, cp).textContent = "N";
+      // App name under the compass (world view only, like the compass itself)
+      el("text", {
+        class: "sc-title", y: 92, "text-anchor": "middle", fill: "#0E2A3B", stroke: "#FFFFFF", "stroke-width": 5,
+        "stroke-linejoin": "round", "paint-order": "stroke", "font-family": "Bricolage Grotesque, sans-serif",
+        "font-weight": 800, "font-size": 26, "letter-spacing": "-0.5",
+      }, cp).textContent = "ChainQuest";
 
       const lanes = el("g", {}, svgEl);
       W.names.forEach((name) => {
