@@ -34,6 +34,7 @@ Last updated: 2026-12-11
 | T20 | Update CLAUDE.md | Documented impact.js, flow.js, facts.js, each case-page section, top bar and facts behaviour. | Docs | #7, #8 | 2026-12-07 |
 | T21 | Explain and verify the Impact numbers | Hand-picked from workbook text into `impact.js`; all 84 numbers found in their case's workbook text. | Data | — | 2026-12-07 |
 | T22 | Keep this task log in the repo | Added `TASKS.md` so the done/backlog record survives between sessions. | Docs | — | 2026-12-11 |
+| T23 | Island map that scales to 40-50 cases | Same-size islands laid out automatically (second ring past 12 industries), a dot per case in its difficulty colour, case-count badge, hover tooltip per difficulty, nearest-neighbour shipping lanes, click to zoom into an island and see its ports, "← All islands"/Esc, back from a case lands on the same island, mist over unopened islands. New industries get their own island automatically. No stars (user's call). Tested with 50 cases / 17 industries / 20 on one island. | Sea chart | branch `claude/island-map` | 2026-12-11 |
 
 ## Backlog
 
@@ -46,3 +47,4 @@ Last updated: 2026-12-11
 | O5 | Impact numbers + a fact for every new case | New cases need 4 rows in `impact.js` (or the Excel table, if O3) and ideally a linked fact in `facts.js`. | Process | Ongoing | Low | Each time a case is added |
 | O6 | Comic artwork for remaining cases | Cases without a comic folder show generated placeholder panels. | Content | Backlog | Low | Add `public/comics/<id>/`, then `npm run extract` |
 | O7 | (Optional) Remember top-bar open/closed state | Top bar always starts closed on page load. | Navigation | Backlog | Low | |
+| O8 | Bigger ports on phones for crowded islands | With ~20 cases on one island, ports are small to tap on a phone (fine on desktop). | Sea chart | Backlog | Low | |

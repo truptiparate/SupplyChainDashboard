@@ -32,7 +32,8 @@ src/
     impact.js            <- HAND-AUTHORED headline numbers per case for the Impact section (not extracted)
     facts.js             <- HAND-AUTHORED "Did you know?" facts + the concepts they teach (not extracted)
     flow.js              <- builds "The route" flow diagram (columns, links, story moments) from case data
-    industries.js        <- industry colour/icon taxonomy
+    industries.js        <- industry colour/icon taxonomy + `islandOf(c)` (which sea-chart island a case sits on)
+    progress.js          <- which islands this browser has opened (localStorage), for the map's mist
   components/            <- Icon, SeaChart (map home view), Logbook (list home view)
   App.jsx                <- voyage page + app shell, and a `CSS` template-literal of styles
   main.jsx               <- React DOM mount point
@@ -208,7 +209,26 @@ Branded "Future Industry in a Box," light/colorful theme (all CSS is in the
   bar closes it. While collapsed the bar is `inert`, so its links can't be
   tabbed to. The sea chart's compass sits lower to clear that button.
 - **Home**: a sea chart (`SeaChart`) or a list (`Logbook`) of all cases,
-  toggled in the top bar, with a difficulty-tier filter.
+  toggled in the top bar, with a difficulty-tier filter. The sea chart is
+  built to scale to 40-50+ cases:
+  - **World view**: one same-size island per industry, laid out
+    automatically around Harbour HQ by `layoutWorld()` (up to 12 on one
+    ring, more adds an outer ring and the world grows). Each island shows a
+    small dot per case ringed in its difficulty colour, plus a case-count
+    badge; hovering shows the count per difficulty. Ships sail between each
+    island and its two nearest neighbours. No positions are set by hand: an
+    industry that matches no entry in `industries.js` VERTICALS gets its own
+    island (named from the workbook text) with a spare colour and a generic
+    box icon. To give it a proper icon/colour, add a VERTICALS row and a
+    `KNOWN_COLOR` entry in `SeaChart.jsx`.
+  - **Island view**: clicking an island sails the ship there and zooms in;
+    ports appear spread evenly (sunflower spiral), shrinking slightly past
+    10 cases (tested with 20 on one island). "← All islands" or Esc zooms
+    out. Back from a case lands on the same island (`lastIsland`, module
+    state, so it resets on reload).
+  - **Mist** covers islands this browser hasn't opened yet and clears on
+    the first visit (`progress.js`). There are no stars/XP: the user
+    decided against them.
 - **Case detail ("voyage page")**: hero card + sticky section nav over one
   scrollable page, full width (1180px content column, same as the prototype
   at https://claude.ai/artifact/VNqAaHhXPiTNPHyouYrQH1). Sections:

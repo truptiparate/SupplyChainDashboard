@@ -44,3 +44,11 @@ export function styleForText(text) {
 export function industryStyle(c) {
   return styleForText(primaryIndustry(c)) || styleForText(c.industry) || FALLBACK_STYLE;
 }
+
+// The island a case sits on in the sea chart. Known verticals use their
+// canonical name; anything else gets its own island named after the
+// workbook's industry text, so a new industry needs no code change.
+export function islandOf(c) {
+  const s = industryStyle(c);
+  return s === FALLBACK_STYLE ? primaryIndustry(c) : s.name;
+}
