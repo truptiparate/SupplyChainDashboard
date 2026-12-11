@@ -1,8 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { TIERS } from "../data/model.js";
 import { isImprovement } from "../data/model.js";
-import { industryStyle, VERTICALS } from "../data/industries.js";
+import { industryStyle, industriesOf } from "../data/industries.js";
 import { ICONS } from "./Icon.jsx";
+import { layoutIslands, ISL_R } from "../lib/islandLayout.js";
 
 /* =====================================================================
    Sea chart — replaces the card grid as the landing view.
@@ -21,27 +22,8 @@ import { ICONS } from "./Icon.jsx";
 
 const NS = "http://www.w3.org/2000/svg";
 
-// Same 9 industries as src/data/industries.js VERTICALS, positioned on the
-// 1600x1000 chart and given their own sea-chart palette (distinct from the
-// cooler filter-pill palette used elsewhere in the app).
-const IND = {
-  Automotive: { color: "#E9A04A", x: 330, y: 300 },
-  Electronics: { color: "#DE6E98", x: 820, y: 200 },
-  Food: { color: "#C4975A", x: 1280, y: 290 },
-  Logistics: { color: "#7A83E3", x: 215, y: 690 },
-  Chemicals: { color: "#8DBE52", x: 1400, y: 640 },
-  Retail: { color: "#B07AD9", x: 500, y: 860 },
-  Aviation: { color: "#5AAFDC", x: 760, y: 880 },
-  Mining: { color: "#9C9284", x: 1010, y: 860 },
-  Healthcare: { color: "#E57A6E", x: 1230, y: 870 },
-};
-const HQ = { x: 800, y: 520 };
-const SEA_RING = [
-  ["Automotive", "Electronics"], ["Electronics", "Food"], ["Food", "Chemicals"],
-  ["Chemicals", "Healthcare"], ["Healthcare", "Mining"], ["Mining", "Aviation"],
-  ["Aviation", "Retail"], ["Retail", "Logistics"], ["Logistics", "Automotive"],
-  ["Electronics", "Chemicals"], ["Logistics", "Retail"],
-];
+// Island positions are generated from the data (src/lib/islandLayout.js); no industry is
+// placed by hand, so any number of industries fits — the chart grows and scrolls.
 const BOX = ["#E3553D", "#FFC83D", "#4FA8F0", "#5CC98A", "#B07AD9", "#F2994A"];
 
 function esc(s) {
@@ -122,7 +104,12 @@ function mover(parent, shape, d, dur, begin, opts = {}) {
   g.appendChild(am);
   return g;
 }
-const ISL_R = (byInd, name) => 62 + (byInd[name] || []).length * 20;
+// Islands never grow with the data: each has a fixed size (ISL_R) and at most SLOTS pins.
+// The rest sit behind a "+N" pin that opens the industry's page.
+const SLOTS = 6;
+// Animated traffic is capped so a chart with many islands stays smooth.
+const AUTO_STILL = 24; // more islands than this: the chart opens with motion paused
+const MAX_SHIPS = 16, MAX_TRUCK_ISLANDS = 16; // also the number of islands with animated surf
 
 function seaDefs(defs) {
   defs.innerHTML = `
@@ -133,60 +120,73 @@ function seaDefs(defs) {
     </pattern>
     <filter id="scSoft" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="5" stdDeviation="5" flood-color="#0E4A66" flood-opacity=".35"/></filter>`;
 }
-function drawSeaTraffic(svgEl, byInd) {
+function drawSeaTraffic(svgEl, L) {
   const R = rng("traffic"), g = el("g", { class: "sc-traffic" }, svgEl);
-  SEA_RING.forEach(([a, b], i) => {
-    const A = IND[a], B = IND[b], ra = ISL_R(byInd, a), rb = ISL_R(byInd, b);
-    const p1 = edgePoint(A, B, ra * 1.05), p2 = edgePoint(B, A, rb * 1.05), bend = i % 2 ? 0.12 : -0.12;
+  L.links.forEach(([a, b], i) => {
+    const A = L.pos[a], B = L.pos[b];
+    const p1 = edgePoint(A, B, ISL_R * 1.05), p2 = edgePoint(B, A, ISL_R * 1.05), bend = i % 2 ? 0.12 : -0.12;
     const d = curve(p1, p2, bend), back = curve(p2, p1, -bend);
     el("path", { class: "sc-sealane", d }, g);
+    if (i >= MAX_SHIPS) return;
     const len = Math.hypot(p2.x - p1.x, p2.y - p1.y), dur = Math.max(14, len / 22);
     mover(g, WAKE + shipShape(R), d, dur.toFixed(1), (-R() * dur).toFixed(1), { scale: 0.95, park: 0.35 });
     if (i % 3 === 0) mover(g, WAKE + shipShape(R), back, (dur * 1.15).toFixed(1), (-R() * dur).toFixed(1), { scale: 0.85, park: 0.7 });
   });
-  ["Automotive", "Food", "Logistics", "Healthcare", "Aviation"].forEach((name, i) => {
-    const P = IND[name], p1 = edgePoint(HQ, P, 70), p2 = edgePoint(P, HQ, ISL_R(byInd, name) * 1.05);
+  L.feeders.filter(([, from]) => from === null).slice(0, 5).forEach(([name], i) => {
+    const HQ = L.hq, P = L.pos[name], p1 = edgePoint(HQ, P, 70), p2 = edgePoint(P, HQ, ISL_R * 1.05);
     const mx = (HQ.x + P.x) / 2 + (P.y - HQ.y) * 0.18, my = (HQ.y + P.y) / 2 - (P.x - HQ.x) * 0.18;
     const out = i % 2 === 0, d = out ? `M${p1.x},${p1.y} Q${mx},${my} ${p2.x},${p2.y}` : `M${p2.x},${p2.y} Q${mx},${my} ${p1.x},${p1.y}`;
     mover(g, WAKE + shipShape(R), d, 16 + i * 2, (-R() * 16).toFixed(1), { scale: 0.8, park: 0.55 });
   });
 }
-function drawIslandTraffic(svgEl, byInd) {
+function drawIslandTraffic(svgEl, isl, byInd, HQ) {
   const R = rng("trucks"), g = el("g", { class: "sc-traffic" }, svgEl);
-  Object.entries(IND).forEach(([name, p], i) => {
-    const r = ISL_R(byInd, name), n = (byInd[name] || []).length;
+  isl.forEach(([name, p], i) => {
+    const r = ISL_R, n = (byInd[name] || []).length;
     const rx = n > 1 ? r * 0.68 : r * 0.5, ry = n > 1 ? r * 0.55 : r * 0.38, cy = p.y + 8;
     const d = `M${p.x + rx},${cy} A${rx},${ry} 0 1,1 ${p.x - rx},${cy} A${rx},${ry} 0 1,1 ${p.x + rx},${cy}`;
     el("path", { class: "sc-road", d }, g);
-    const trucks = n > 2 ? 2 : 1, dur = 10 + rx / 9;
-    for (let k = 0; k < trucks; k++) mover(g, truckShape(BOX[(i + k * 3) % BOX.length]), d, dur.toFixed(1), (-(k / trucks) * dur - R() * 2).toFixed(1), { scale: 1.3, park: (k + 0.3) / trucks });
+    if (i < MAX_TRUCK_ISLANDS) {
+      const trucks = n > 2 ? 2 : 1, dur = 10 + rx / 9;
+      for (let k = 0; k < trucks; k++) mover(g, truckShape(BOX[(i + k * 3) % BOX.length]), d, dur.toFixed(1), (-(k / trucks) * dur - R() * 2).toFixed(1), { scale: 1.3, park: (k + 0.3) / trucks });
+    }
     const dock = edgePoint(p, HQ, r * 0.92), st = el("g", { transform: `translate(${dock.x - 9},${dock.y - 6})`, "pointer-events": "none" }, g);
     [[0, 6], [7, 6], [14, 6], [3.5, 0], [10.5, 0]].forEach(([x, y], j) => el("rect", { x, y, width: 6.5, height: 5.5, fill: BOX[(i + j) % BOX.length], stroke: "#0E2A3B", "stroke-width": 1 }, st));
   });
 }
-function drawAirTraffic(svgEl) {
+function drawAirTraffic(svgEl, L, names) {
   const g = el("g", { class: "sc-traffic" }, svgEl);
-  [["Logistics", "Food", 0.22, 26], ["Healthcare", "Automotive", -0.18, 30], ["Electronics", "Mining", 0.25, 24]].forEach(([a, b, bend, dur], i) => {
-    const d = curve(IND[a], IND[b], bend);
-    el("path", { class: "sc-airlane", d }, g);
-    const sh = el("g", { "pointer-events": "none", opacity: 0.18 }, g);
-    mover(sh, `<ellipse cx="0" cy="0" rx="13" ry="10" fill="#0E2A3B"/>`, d.replace(/[\d.]+,[\d.]+/g, (m) => { const [x, y] = m.split(",").map(Number); return `${x + 18},${y + 26}`; }), dur, -i * 7, { park: 0.4 });
-    mover(g, PLANE, d, dur, -i * 7, { scale: 1.15, park: 0.4 });
-  });
+  if (names.length < 4) return;
+  // three long-haul routes between seeded pairs of islands
+  [0, 1, 2].map((i) => [names[i], names[(i * 5 + Math.ceil(names.length / 2)) % names.length], i % 2 ? -0.2 : 0.22, 24 + i * 3])
+    .filter(([a, b]) => a !== b)
+    .forEach(([a, b, bend, dur], i) => {
+      const d = curve(L.pos[a], L.pos[b], bend);
+      el("path", { class: "sc-airlane", d }, g);
+      const sh = el("g", { "pointer-events": "none", opacity: 0.18 }, g);
+      mover(sh, `<ellipse cx="0" cy="0" rx="13" ry="10" fill="#0E2A3B"/>`, d.replace(/[\d.]+,[\d.]+/g, (m) => { const [x, y] = m.split(",").map(Number); return `${x + 18},${y + 26}`; }), dur, -i * 7, { park: 0.4 });
+      mover(g, PLANE, d, dur, -i * 7, { scale: 1.15, park: 0.4 });
+    });
 }
 const SHIP_SVG = `<g class="sc-bob"><path d="M-30,6 Q-40,16 -52,12" stroke="#FFFFFF" stroke-width="2.4" fill="none" opacity=".8"/><path d="M-30,10 Q-44,22 -60,22" stroke="#FFFFFF" stroke-width="2.4" fill="none" opacity=".55"/>
   <path d="M-26,0 L26,0 L18,12 L-22,12Z" fill="#E3553D" stroke="#0E2A3B" stroke-width="2.5" stroke-linejoin="round"/>
   <rect x="-18" y="-9" width="10" height="9" fill="#FFC83D" stroke="#0E2A3B" stroke-width="2"/><rect x="-7" y="-9" width="10" height="9" fill="#4FA8F0" stroke="#0E2A3B" stroke-width="2"/><rect x="4" y="-9" width="10" height="9" fill="#5CC98A" stroke="#0E2A3B" stroke-width="2"/>
   <rect x="15" y="-15" width="7" height="15" fill="#FFFFFF" stroke="#0E2A3B" stroke-width="2"/></g>`;
 
-export default function SeaChart({ cases, visibleIds, onOpen }) {
+export default function SeaChart({ cases, visibleIds, onOpen, onIsland }) {
   const scrollRef = useRef(null);
   const svgRef = useRef(null);
   const tipRef = useRef(null);
   const onOpenRef = useRef(onOpen);
+  const onIslandRef = useRef(onIsland);
   const stateRef = useRef({ POS: {}, byInd: {}, ship: null, shipPos: null, shipFlip: false, sailing: false });
+  // Ambient motion can be paused (WCAG 2.2.2). A big chart starts paused: repainting a
+  // sea of many islands every frame drops it below ~20 fps, paused it stays smooth.
+  const nIslands = new Set(cases.map((c) => industryStyle(c).name)).size;
+  const [still, setStill] = useState(nIslands > AUTO_STILL);
+  useEffect(() => { setStill(nIslands > AUTO_STILL); }, [nIslands]);
 
-  useEffect(() => { onOpenRef.current = onOpen; }, [onOpen]);
+  useEffect(() => { onOpenRef.current = onOpen; onIslandRef.current = onIsland; }, [onOpen, onIsland]);
 
   useEffect(() => {
     const svgEl = svgRef.current;
@@ -194,25 +194,33 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
     svgEl.innerHTML = "";
     const POS = (st.POS = {});
 
+    const groups = industriesOf(cases);
     const byInd = (st.byInd = {});
-    cases.forEach((c) => {
-      const name = industryStyle(c).name;
-      (byInd[name] = byInd[name] || []).push(c);
-    });
-    Object.keys(byInd).forEach((k) => byInd[k].sort((a, b) => a.tier - b.tier || a.id.localeCompare(b.id)));
+    groups.forEach((g) => { byInd[g.name] = [...g.cases].sort((a, b) => a.tier - b.tier || a.id.localeCompare(b.id)); });
+    const L = layoutIslands(groups.map((g) => g.name));
+    const HQ = L.hq, W = L.width, H = L.height;
+    const isl = groups.map((g) => [g.name, { ...L.pos[g.name], color: g.style.island, icon: g.style.icon }]);
+    svgEl.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    // keep islands readable: past ~12 industries the chart gets bigger than the screen and scrolls
+    svgEl.style.minWidth = Math.round(W * 0.62) + "px";
+    svgEl.style.minHeight = Math.round(H * 0.62) + "px";
 
     seaDefs(el("defs", {}, svgEl));
-    el("rect", { x: -600, y: -400, width: 2800, height: 1800, fill: "url(#scSeaGrad)" }, svgEl);
-    const cg = el("g", { class: "sc-caustics" }, svgEl);
-    el("rect", { x: -600, y: -400, width: 3000, height: 2000, fill: "url(#scCaust)" }, cg);
+    el("rect", { x: -1200, y: -800, width: W + 2400, height: H + 1600, fill: "url(#scSeaGrad)" }, svgEl);
+    // A big chart repaints a lot per frame, so whole-sea effects are dropped past the live budget.
+    const big = groups.length > MAX_TRUCK_ISLANDS;
+    const live = new Set(groups.slice(0, MAX_TRUCK_ISLANDS).map((g) => g.name));
+    const cg = el("g", { class: big ? "" : "sc-caustics" }, svgEl);
+    el("rect", { x: -1200, y: -800, width: W + 2600, height: H + 1800, fill: "url(#scCaust)" }, cg);
 
     const grid = el("g", { stroke: "#FFFFFF", "stroke-width": 1, opacity: 0.14 }, svgEl);
-    for (let x = 100; x < 1600; x += 100) el("line", { x1: x, y1: -200, x2: x, y2: 1200 }, grid);
-    for (let y = 100; y < 1000; y += 100) el("line", { x1: -200, y1: y, x2: 1800, y2: y }, grid);
+    for (let x = 100; x < W; x += 100) el("line", { x1: x, y1: -400, x2: x, y2: H + 400 }, grid);
+    for (let y = 100; y < H; y += 100) el("line", { x1: -400, y1: y, x2: W + 400, y2: y }, grid);
 
     const R = rng("waves"), wv = el("g", {}, svgEl);
-    for (let i = 0; i < 130; i++) {
-      const x = R() * 2200 - 300, y = R() * 1300 - 150;
+    const nWaves = big ? 60 : 130;
+    for (let i = 0; i < nWaves; i++) {
+      const x = R() * (W + 600) - 300, y = R() * (H + 300) - 150;
       if (Math.hypot(x - HQ.x, y - HQ.y) < 110) continue;
       const s = 0.7 + R() * 0.8;
       const w = el("path", { class: "sc-wave", d: `M${x},${y} q${7 * s},${-5 * s} ${14 * s},0 t${14 * s},0` }, wv);
@@ -220,13 +228,12 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
       w.style.setProperty("--dl", (-R() * 9).toFixed(1) + "s");
     }
     for (let i = 0; i < 26; i++) {
-      const g = el("circle", { class: "sc-glint", cx: R() * 1600, cy: R() * 1000, r: 1.6 + R() * 1.6 }, wv);
+      const g = el("circle", { class: "sc-glint", cx: R() * W, cy: R() * H, r: 1.6 + R() * 1.6 }, wv);
       g.style.setProperty("--d", (2.5 + R() * 3).toFixed(1) + "s");
       g.style.setProperty("--dl", (-R() * 5).toFixed(1) + "s");
     }
 
-    // Sits low enough to clear the floating "Menu" button in the top-right corner.
-    const cp = el("g", { transform: "translate(1490,165)" }, svgEl);
+    const cp = el("g", { transform: `translate(${W - 110},120)` }, svgEl);
     el("circle", { r: 52, fill: "#FFFFFF", "fill-opacity": 0.25, stroke: "#FFFFFF", "stroke-width": 1.5 }, cp);
     el("path", { d: "M0,-48 L8,0 L0,48 L-8,0Z", fill: "#0E2A3B", opacity: 0.8 }, cp);
     el("path", { d: "M0,-48 L8,0 L-8,0Z", fill: "#FFC83D" }, cp);
@@ -235,13 +242,14 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
     nTxt.textContent = "N";
 
     const lanes = el("g", {}, svgEl);
-    Object.entries(IND).forEach(([name]) => {
-      const p = IND[name];
-      const mx = (HQ.x + p.x) / 2 + (p.y - HQ.y) * 0.18, my = (HQ.y + p.y) / 2 - (p.x - HQ.x) * 0.18;
-      el("path", { class: "sc-lane", d: `M${HQ.x},${HQ.y} Q${mx},${my} ${p.x},${p.y}` }, lanes);
+    // dotted lanes: ring-1 islands from HQ, outer islands from their nearest inner island
+    L.feeders.forEach(([name, from]) => {
+      const a = from ? L.pos[from] : HQ, p = L.pos[name];
+      const mx = (a.x + p.x) / 2 + (p.y - a.y) * 0.18, my = (a.y + p.y) / 2 - (p.x - a.x) * 0.18;
+      el("path", { class: live.has(name) ? "sc-lane" : "sc-lane still", d: `M${a.x},${a.y} Q${mx},${my} ${p.x},${p.y}` }, lanes);
     });
 
-    drawSeaTraffic(svgEl, byInd);
+    drawSeaTraffic(svgEl, L);
 
     const hq = el("g", {}, svgEl);
     el("circle", { cx: HQ.x, cy: HQ.y, r: 120, fill: "url(#scShoal)" }, hq);
@@ -260,39 +268,33 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
     hfTxt.textContent = "Harbour HQ";
 
     const pinsG = el("g", { id: "scPins" });
-    Object.entries(IND).forEach(([name, p], ii) => {
-      const list = byInd[name] || [];
-      const r = 62 + list.length * 20;
-      const g = el("g", {}, svgEl);
+    isl.forEach(([name, p], ii) => {
+      const r = ISL_R;
+      const g = el("g", { class: "sc-island", tabindex: 0, role: "link", "aria-label": `${name}: ${(byInd[name] || []).length} cases. Open the industry page.` }, svgEl);
+      g.addEventListener("click", () => onIslandRef.current(name));
+      g.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); onIslandRef.current(name); } });
       el("circle", { cx: p.x, cy: p.y, r: r * 1.6, fill: "url(#scShoal)" }, g);
-      const sf = el("path", { class: "sc-surf", d: blobPath(p.x, p.y, r * 1.08, name) }, g);
+      // only the biggest islands (nearest HQ) get animated surf, so many islands stay smooth
+      const on = live.has(name);
+      const sf = el("path", { class: on ? "sc-surf" : "sc-surf still", d: blobPath(p.x, p.y, r * 1.08, name) }, g);
       sf.style.setProperty("--dl", -ii * 0.4 + "s");
-      el("path", { class: "sc-foam", d: blobPath(p.x, p.y, r * 1.04, name) }, g);
+      el("path", { class: on ? "sc-foam" : "sc-foam still", d: blobPath(p.x, p.y, r * 1.04, name) }, g);
       el("path", { d: blobPath(p.x, p.y, r, name), fill: "#F1E3BE", filter: "url(#scSoft)" }, g);
       el("path", { d: blobPath(p.x, p.y + 3, r * 0.86, name), fill: p.color }, g);
       el("path", { d: blobPath(p.x - 6, p.y - 2, r * 0.55, name + "in"), fill: "#FFFFFF", opacity: 0.16 }, g);
-      const fy = p.y - r * 0.95 - 30, w = Math.max(130, name.length * 9.5 + 60);
+      const label = `${name} · ${(byInd[name] || []).length}`;
+      const fy = p.y - r * 0.95 - 30, w = Math.max(130, label.length * 8.5 + 52);
       const flag = el("g", { transform: `translate(${p.x - w / 2},${fy})` }, g);
       el("rect", { width: w, height: 30, rx: 15, fill: "#0E2A3B", opacity: 0.9 }, flag);
       const ic = el("g", { transform: "translate(9,5) scale(.83)", fill: "none", stroke: p.color, "stroke-width": 2.2, "stroke-linecap": "round", "stroke-linejoin": "round" }, flag);
-      ic.innerHTML = ICONS[VERTICALS.find((v) => v.name === name)?.icon] || "";
+      ic.innerHTML = ICONS[p.icon] || ICONS.layers || "";
       const flagTxt = el("text", { x: 34, y: 20, fill: "#FFFFFF", "font-family": "Bricolage Grotesque, sans-serif", "font-weight": 700, "font-size": 14 }, flag);
-      flagTxt.textContent = name;
-      list.forEach((c, i) => {
-        let px = p.x, py = p.y + 8;
-        if (list.length > 1) {
-          const a = -Math.PI / 2 + (i / list.length) * Math.PI * 2 + 0.35;
-          px = p.x + Math.cos(a) * r * 0.68;
-          py = p.y + 8 + Math.sin(a) * r * 0.55;
-        }
-        POS[c.id] = { x: px, y: py };
-        drawPin(pinsG, c);
-      });
+      flagTxt.textContent = label;
     });
-    drawIslandTraffic(svgEl, byInd);
+    drawIslandTraffic(svgEl, isl, byInd, HQ);
 
     const birds = el("g", {}, svgEl);
-    [[200, 140, 0], [560, 620, -6], [1120, 520, -12]].forEach(([x, y, dl]) => {
+    [[0.12, 0.14, 0], [0.35, 0.62, -6], [0.7, 0.52, -12]].map(([fx, fy, dl]) => [fx * W, fy * H, dl]).forEach(([x, y, dl]) => {
       const b = el("g", {}, birds);
       el("path", { class: "sc-bird", d: "M-10,0 Q-5,-6 0,0 Q5,-6 10,0" }, b);
       el("path", { class: "sc-bird", d: "M8,10 Q12,5 16,10 Q20,5 24,10" }, b);
@@ -300,9 +302,47 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
       else b.setAttribute("transform", `translate(${x},${y})`);
     });
     svgEl.appendChild(pinsG);
-    drawAirTraffic(svgEl);
+    drawAirTraffic(svgEl, L, groups.map((g) => g.name));
     el("g", { id: "scFx" }, svgEl);
     drawShip(svgEl);
+
+    // Matching cases take the slots first, so a filter never hides them behind "+N".
+    st.drawPins = (visible) => {
+      pinsG.innerHTML = "";
+      hideTip();
+      isl.forEach(([name, p]) => {
+        const list = [...(byInd[name] || [])].sort((a, b) => visible.has(b.id) - visible.has(a.id));
+        const shown = list.length > SLOTS ? list.slice(0, SLOTS - 1) : list;
+        const total = shown.length < list.length ? SLOTS : list.length;
+        const slot = (i) => {
+          if (total === 1) return { x: p.x, y: p.y + 8 };
+          const a = -Math.PI / 2 + (i / total) * Math.PI * 2 + 0.35;
+          return { x: p.x + Math.cos(a) * ISL_R * 0.68, y: p.y + 8 + Math.sin(a) * ISL_R * 0.58 };
+        };
+        shown.forEach((c, i) => {
+          POS[c.id] = slot(i);
+          drawPin(pinsG, c);
+          pinsG.lastChild.classList.toggle("dim", !visible.has(c.id));
+        });
+        const rest = list.slice(shown.length);
+        if (rest.length) drawMore(pinsG, name, rest, slot(SLOTS - 1), visible);
+      });
+    };
+
+    function drawMore(parent, name, rest, at, visible) {
+      const g = el("g", {
+        class: "sc-pin sc-more", transform: `translate(${at.x},${at.y})`, tabindex: 0, role: "button",
+        "aria-label": `${rest.length} more ${name} cases. Open the industry page.`,
+      }, parent);
+      g.classList.toggle("dim", !rest.some((c) => visible.has(c.id)));
+      el("circle", { class: "sc-focus-ring", r: 32, fill: "none", stroke: "#FFC83D", "stroke-width": 3 }, g);
+      const body = el("g", { class: "sc-pin-body" }, g);
+      el("circle", { r: 24, fill: "#FFFFFF", stroke: "#0E2A3B", "stroke-width": 4 }, body);
+      const txt = el("text", { y: 5, "text-anchor": "middle", fill: "#0E2A3B", "font-family": "JetBrains Mono, monospace", "font-weight": 700, "font-size": 14 }, body);
+      txt.textContent = `+${rest.length}`;
+      g.addEventListener("click", () => onIslandRef.current(name));
+      g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onIslandRef.current(name); } });
+    }
 
     function drawPin(parent, c) {
       const tier = TIERS[c.tier];
@@ -316,7 +356,7 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
       el("circle", { r: 24, fill: "#0E2A3B" }, body);
       el("circle", { r: 24, fill: "none", stroke: tier.hex, "stroke-width": 5 }, body);
       const idTxt = el("text", { y: 6, "text-anchor": "middle", fill: "#FFFFFF", "font-family": "JetBrains Mono, monospace", "font-weight": 700, "font-size": 15 }, body);
-      idTxt.textContent = c.id.slice(-2);
+      idTxt.textContent = c.id.slice(-3).replace(/^0/, ""); // "01", "41", "101"
       const m = el("g", { transform: "translate(17,-17)" }, body);
       const dis = !isImprovement(c);
       el("circle", { r: 8, fill: dis ? "#E3553D" : "#1E9E8A", stroke: "#0E2A3B", "stroke-width": 2 }, m);
@@ -365,9 +405,11 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
     }
     function ensureVisible(p) {
       const sc = scrollRef.current, s = svgEl;
-      if (!sc || sc.scrollWidth <= sc.clientWidth + 2) return;
-      const k = s.clientWidth / 1600;
-      sc.scrollTo({ left: p.x * k - sc.clientWidth / 2, top: p.y * k - sc.clientHeight / 2, behavior: "smooth" });
+      if (!sc || (sc.scrollWidth <= sc.clientWidth + 2 && sc.scrollHeight <= sc.clientHeight + 2)) return;
+      // viewBox units -> pixels ("meet" scales uniformly and centres the chart)
+      const k = Math.min(s.clientWidth / W, s.clientHeight / H);
+      const ox = (s.clientWidth - W * k) / 2, oy = (s.clientHeight - H * k) / 2;
+      sc.scrollTo({ left: ox + p.x * k - sc.clientWidth / 2, top: oy + p.y * k - sc.clientHeight / 2, behavior: "smooth" });
     }
     function showTip(c, g) {
       const tip = tipRef.current;
@@ -382,26 +424,39 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
     }
     function hideTip() { if (tipRef.current) tipRef.current.hidden = true; }
 
+    // a chart bigger than the screen opens centred on Harbour HQ
+    requestAnimationFrame(() => {
+      const sc = scrollRef.current;
+      if (!sc || (sc.scrollWidth <= sc.clientWidth + 2 && sc.scrollHeight <= sc.clientHeight + 2)) return;
+      const k = Math.min(svgEl.clientWidth / W, svgEl.clientHeight / H);
+      sc.scrollTo({ left: (svgEl.clientWidth - W * k) / 2 + HQ.x * k - sc.clientWidth / 2, top: (svgEl.clientHeight - H * k) / 2 + HQ.y * k - sc.clientHeight / 2 });
+    });
+
     return () => { svgEl.innerHTML = ""; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cases]);
 
-  // Dim pins that don't match the current search/industry/type filter without
-  // rebuilding the whole chart.
   useEffect(() => {
-    const svgEl = svgRef.current;
-    if (!svgEl) return;
-    svgEl.querySelectorAll("[data-id]").forEach((node) => {
-      node.classList.toggle("dim", !visibleIds.has(node.getAttribute("data-id")));
-    });
-  }, [visibleIds]);
+    const svg = svgRef.current;
+    if (still) svg.pauseAnimations(); else svg.unpauseAnimations();
+  }, [still, cases]);
+
+  // Redraw only the pins when the filter changes; the rest of the chart stays put.
+  useEffect(() => {
+    stateRef.current.drawPins?.(visibleIds);
+  }, [cases, visibleIds]);
 
   return (
-    <div className="sc-stage">
+    <div className={`sc-stage${still ? " sc-still" : ""}`}>
       <div className="sc-mapscroll" ref={scrollRef}>
-        <svg ref={svgRef} className="sc-map" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid meet" role="application" aria-label="Sea chart of case studies. Each port is a case." />
+        <svg ref={svgRef} className="sc-map" preserveAspectRatio="xMidYMid meet" role="application" aria-label="Sea chart of case studies. Each port is a case." />
       </div>
       <div className="sc-tip" ref={tipRef} hidden />
+      {!reduceMotion() && (
+        <button type="button" className="sc-motion" aria-pressed={still} onClick={() => setStill(!still)}>
+          {still ? "▶ Play sea motion" : "❚❚ Pause sea motion"}
+        </button>
+      )}
       <style>{SEA_CSS}</style>
     </div>
   );
@@ -409,6 +464,10 @@ export default function SeaChart({ cases, visibleIds, onOpen }) {
 
 const SEA_CSS = `
 .sc-stage{position:absolute;inset:0;background:#2A8DB5;}
+.sc-island{cursor:pointer;outline:none;}
+.sc-surf.still{display:none;}
+.sc-foam.still,.sc-lane.still{animation:none;}
+.sc-island:focus-visible path:nth-of-type(3){stroke:var(--signal);stroke-width:6;}
 .sc-mapscroll{position:absolute;inset:0;overflow:auto;scrollbar-width:thin;border-radius:18px;}
 .sc-map{display:block;width:100%;height:100%;min-width:960px;min-height:600px;}
 .sc-wave{fill:none;stroke:#F4FBFC;stroke-width:2.2;stroke-linecap:round;opacity:0;animation:scWave var(--d,7s) ease-in-out var(--dl,0s) infinite;}
@@ -439,6 +498,10 @@ const SEA_CSS = `
 .sc-tip b{font-family:'Bricolage Grotesque','Trebuchet MS',system-ui,sans-serif;display:block;font-size:14px;line-height:1.25;margin:2px 0 4px;}
 .sc-tip .meta{font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;font-size:11px;color:#4E6472;display:flex;align-items:center;gap:5px;}
 .sc-sig{width:13px;height:10px;vertical-align:-1px;}
+.sc-still .sc-map *{animation-play-state:paused!important;}
+.sc-motion{position:absolute;left:14px;bottom:14px;z-index:3;font:inherit;font-size:12.5px;font-weight:700;color:var(--paper);background:rgba(14,42,59,.82);border:1.5px solid rgba(255,255,255,.35);border-radius:var(--r-pill);padding:7px 14px;cursor:pointer;}
+.sc-motion:hover{background:var(--navy);}
+.sc-motion:focus-visible{outline:3px solid var(--signal);outline-offset:2px;}
 @media (prefers-reduced-motion:reduce){
   .sc-wave,.sc-glint,.sc-surf,.sc-caustics,.sc-lane,.sc-bob{animation:none!important;}
 }

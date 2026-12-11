@@ -26,8 +26,8 @@ function scoresByDecisionNo(decisionScores) {
 /* First decision block's decisions that have a numeric score — this is what
    the prototype calls "companyOpts": the real options actually scored
    against each other, used both for the "Your call" prediction game and the
-   complexity/tier formula below. */
-function scoredCompanyDecisions(c) {
+   complexity/tier formula below, and by the Chain Reaction game (src/game/deck.js). */
+export function scoredCompanyDecisions(c) {
   const firstBlock = c.decision_blocks?.[0];
   if (!firstBlock) return [];
   return firstBlock.decisions.filter((d) => c.scores[d.decision_no]?.overall != null);
@@ -52,21 +52,20 @@ function complexity(c) {
 }
 
 export const TIERS = [
-  { name: "Easy", hex: "#5CC98A" },
-  { name: "Intermediate", hex: "#4FA8F0" },
-  { name: "Hard", hex: "#F2994A" },
+  { name: "Easy", hex: "#3FB574" },
+  { name: "Intermediate", hex: "#3D93DB" },
+  { name: "Hard", hex: "#E0833A" },
   { name: "Expert", hex: "#E35D8F" },
 ];
 
 export const CASES = DATA.cases.map((c) => ({ ...c, scores: scoresByDecisionNo(c.decision_scores) }));
 
-// Rank every case by complexity, then bucket into four tiers by rank — same
-// breakpoints as the prototype (first 6 = Easy, next 5 = Intermediate, next
-// 5 = Hard, rest = Expert). Buckets shift automatically as cases are added.
+// Rank every case by complexity, then split into four equal tiers by rank
+// (quartiles), so the buckets stay balanced however many cases there are.
 (function assignTiers() {
   const ranked = CASES.map((c, i) => ({ i, v: complexity(c) })).sort((a, b) => a.v - b.v);
   ranked.forEach(({ i }, rank) => {
-    CASES[i].tier = rank < 6 ? 0 : rank < 11 ? 1 : rank < 16 ? 2 : 3;
+    CASES[i].tier = Math.floor((rank * TIERS.length) / ranked.length);
   });
 })();
 
