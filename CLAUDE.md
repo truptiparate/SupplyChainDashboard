@@ -32,8 +32,9 @@ src/
     impact.js            <- HAND-AUTHORED headline numbers per case for the Impact section (not extracted)
     facts.js             <- HAND-AUTHORED "Did you know?" facts + the concepts they teach (not extracted)
     flow.js              <- builds "The route" flow diagram (columns, links, story moments) from case data
-    industries.js        <- industry colour/icon taxonomy
-  components/            <- Icon, SeaChart (map home view), Logbook (list home view)
+    industries.js        <- industry colour/icon taxonomy + `islandOf(c)` (which sea-chart island a case sits on)
+    progress.js          <- which islands this browser has opened (localStorage), for the map's mist
+  components/            <- Icon, SeaChart (map home view), Logbook (list home view), HelpPage
   App.jsx                <- voyage page + app shell, and a `CSS` template-literal of styles
   main.jsx               <- React DOM mount point
 TASKS.md                 <- running log of done tasks (T##) and backlog (O##) — keep it updated
@@ -208,7 +209,26 @@ Branded "Future Industry in a Box," light/colorful theme (all CSS is in the
   bar closes it. While collapsed the bar is `inert`, so its links can't be
   tabbed to. The sea chart's compass sits lower to clear that button.
 - **Home**: a sea chart (`SeaChart`) or a list (`Logbook`) of all cases,
-  toggled in the top bar, with a difficulty-tier filter.
+  toggled in the top bar, with a difficulty-tier filter. The sea chart is
+  built to scale to 40-50+ cases:
+  - **World view**: one same-size island per industry, laid out
+    automatically around Harbour HQ by `layoutWorld()` (up to 12 on one
+    ring, more adds an outer ring and the world grows). Each island shows a
+    small dot per case ringed in its difficulty colour, plus a case-count
+    badge; hovering shows the count per difficulty. Ships sail between each
+    island and its two nearest neighbours. No positions are set by hand: an
+    industry that matches no entry in `industries.js` VERTICALS gets its own
+    island (named from the workbook text) with a spare colour and a generic
+    box icon. To give it a proper icon/colour, add a VERTICALS row and a
+    `KNOWN_COLOR` entry in `SeaChart.jsx`.
+  - **Island view**: clicking an island sails the ship there and zooms in;
+    ports appear spread evenly (sunflower spiral), shrinking slightly past
+    10 cases (tested with 20 on one island). "← All islands" or Esc zooms
+    out. Back from a case lands on the same island (`lastIsland`, module
+    state, so it resets on reload).
+  - **Mist** covers islands this browser hasn't opened yet and clears on
+    the first visit (`progress.js`). There are no stars/XP: the user
+    decided against them.
 - **Case detail ("voyage page")**: hero card + sticky section nav over one
   scrollable page, full width (1180px content column, same as the prototype
   at https://claude.ai/artifact/VNqAaHhXPiTNPHyouYrQH1). Sections:
@@ -248,6 +268,14 @@ Branded "Future Industry in a Box," light/colorful theme (all CSS is in the
   hand-written with a `source` field for checking; keep them to one or two
   sentences. There is no "no cases match" empty state to put a fact in —
   filters dim cards rather than hiding them, and every tier has cases.
+- **Help page** (`src/components/HelpPage.jsx`, opened from "Help" in the
+  top bar): how to use the map and a case page, difficulty colours, keyboard
+  shortcuts, a notice that the comic artwork was made with AI, and a
+  feedback button. **The feedback form link goes in `FEEDBACK_URL` at the
+  top of that file**; while it's empty the button reads "Form link coming
+  soon". Help opens over whatever was showing (map or case) and Back returns
+  there. Case pages with real comic artwork show a small "made with the help
+  of AI" note under the Comic heading that links to the page.
 - `ratingTone()`/`toneColor()` color-code rating chips (good/bad/neutral/warn)
   from free-text values like "Low"/"Very High"/"Reduced" — a heuristic, not
   perfectly reliable in every metric context (e.g. "High" is good for Quality

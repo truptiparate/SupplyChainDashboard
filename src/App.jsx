@@ -4,6 +4,7 @@ import { industryStyle } from "./data/industries.js";
 import Icon from "./components/Icon.jsx";
 import SeaChart from "./components/SeaChart.jsx";
 import Logbook from "./components/Logbook.jsx";
+import HelpPage, { HELP_CSS } from "./components/HelpPage.jsx";
 import { IMPACT } from "./data/impact.js";
 import { buildFlow, flowState, STATE_TXT } from "./data/flow.js";
 import { CONCEPTS, pickFact, rememberFact } from "./data/facts.js";
@@ -862,7 +863,7 @@ function FileFold({ title, children }) {
   );
 }
 
-function CaseDetail({ c, onBack, onPrev, onNext, onOpenCase }) {
+function CaseDetail({ c, onBack, onPrev, onNext, onOpenCase, onOpenHelp }) {
   const [activeSection, setActiveSection] = useState(SECTIONS[0].id);
   const sectionRefs = useRef({});
 
@@ -904,6 +905,12 @@ function CaseDetail({ c, onBack, onPrev, onNext, onOpenCase }) {
       <div className="detail voyage-sections">
         <section id="sec-comic" ref={setSectionRef("sec-comic")} className="voyage-section">
           <SectionHead title="Comic" />
+          {c.comic && (
+            <p className="ai-note">
+              <Icon name="image" size={14} /> Comic artwork made with the help of AI.{" "}
+              <button className="link-btn" onClick={onOpenHelp}>What this means</button>
+            </p>
+          )}
           <ComicMode c={c} onFinish={() => {}} />
         </section>
 
@@ -1035,13 +1042,17 @@ export default function App() {
     setSelected(navList[(i + dir + navList.length) % navList.length].id);
   };
 
-  const openCase = (id) => { setSelected(id); scrollStageTop(); };
+  const openCase = (id) => { setHelpOpen(false); setSelected(id); scrollStageTop(); };
   const visibleIds = useMemo(() => new Set(filtered.map((c) => c.id)), [filtered]);
   const backToGrid = () => { setSelected(null); scrollStageTop(); };
+  // Help sits on top of whatever was open (map or a case); Back returns there.
+  const [helpOpen, setHelpOpen] = useState(false);
+  const openHelp = () => { setHelpOpen(true); setNavOpen(false); scrollStageTop(); };
+  const closeHelp = () => { setHelpOpen(false); scrollStageTop(); };
 
   return (
     <div className="fib-app">
-      <style>{CSS}</style>
+      <style>{CSS + HELP_CSS}</style>
 
       {!navOpen && (
         <button className="nav-open-btn" onClick={() => setNavOpen(true)} aria-expanded="false" aria-controls="topbar">
@@ -1066,13 +1077,7 @@ export default function App() {
           </div>
           <div className="topbar-right">
             <nav className="topnav">
-              <span className="help-wrap">
-                <a href="#" onClick={(e) => e.preventDefault()} aria-describedby="help-wip-tip">Help</a>
-                <span className="wip-tip" id="help-wip-tip" role="tooltip">
-                  <span className="wip-emoji" aria-hidden="true">🐣</span>
-                  <strong>Lead time: a little longer!</strong> This hasn't shipped yet. We're working through the backlog, promise.
-                </span>
-              </span>
+              <a href="#" onClick={(e) => { e.preventDefault(); openHelp(); }} aria-current={helpOpen ? "page" : undefined}>Help</a>
               <span className="help-wrap">
                 <a href={MOODLE_URL} target="_blank" rel="noopener noreferrer" aria-describedby="about-hi-tip">About us</a>
                 <span className="wip-tip tip-green" id="about-hi-tip" role="tooltip">
@@ -1097,7 +1102,7 @@ export default function App() {
           </div>
         </div>
 
-        {!selectedCase && (
+        {!selectedCase && !helpOpen && (
           <>
             <div className="filterbar">
               <span className="filterbar-label">Difficulty</span>
@@ -1122,7 +1127,12 @@ export default function App() {
       </div>
 
       <main className="main-stage">
-        {selectedCase ? (
+        {/* The sea chart stays mounted (just hidden) while a case is open, so
+            going back is instant instead of redrawing the whole map. */}
+        {view === "chart" && <SeaChart cases={CASES} visibleIds={visibleIds} onOpen={openCase} hidden={!!selectedCase || helpOpen} />}
+        {helpOpen ? (
+          <HelpPage onBack={closeHelp} />
+        ) : selectedCase ? (
           <CaseDetail
             key={selectedCase.id}
             c={selectedCase}
@@ -1130,10 +1140,10 @@ export default function App() {
             onPrev={() => step(-1)}
             onNext={() => step(1)}
             onOpenCase={openCase}
+            onOpenHelp={openHelp}
           />
         ) : view === "chart" ? (
           <>
-            <SeaChart cases={CASES} visibleIds={visibleIds} onOpen={openCase} />
             {mapFactMin ? (
               <button className="fact-pill" onClick={() => setMapFactMin(false)} aria-label="Show a supply chain fact">
                 <Icon name="bulb" size={15} /> Did you know?
@@ -1199,7 +1209,7 @@ const CSS = `
 .topbar-right{display:flex;align-items:center;gap:22px;}
 .topnav{display:flex;align-items:center;gap:18px;}
 .topnav a{font-size:13.5px;color:#E2F0F7;text-decoration:none;font-weight:500;padding-bottom:2px;border-bottom:1.5px solid transparent;transition:border-color .15s ease;}
-.topnav a:hover{border-bottom-color:#E2F0F7;}
+.topnav a:hover,.topnav a[aria-current]{border-bottom-color:#E2F0F7;}
 .case-count{font-size:13px;color:#9DC0D4;}
 .view-toggle{font-size:13px;font-weight:600;color:#E2F0F7;background:#173C52;border:1.5px solid #2F6683;border-radius:100px;padding:6px 14px;cursor:pointer;transition:border-color .15s ease,background .15s ease,color .15s ease;}
 .view-toggle:hover{border-color:#F2F8FA;color:#F2F8FA;}
@@ -1225,6 +1235,8 @@ const CSS = `
 /* "Still hatching" tooltip on Help. Opens just below the link (the top bar has
    too little headroom above it), layered over everything on the page. */
 .help-wrap{position:relative;display:inline-flex;}
+.ai-note{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin:-6px 0 12px;}
+.link-btn{background:none;border:none;padding:0;font:inherit;font-weight:700;color:#1D6FA5;text-decoration:underline;text-underline-offset:2px;cursor:pointer;}
 .wip-tip{position:absolute;top:calc(100% + 12px);left:50%;z-index:100;
   width:max-content;max-width:230px;transform:translate(-50%,4px);
   display:block;text-align:center;font-size:12px;line-height:1.5;color:var(--ink);font-weight:400;
