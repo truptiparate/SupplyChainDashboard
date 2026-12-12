@@ -20,7 +20,7 @@ function TierBars({ tier }) {
   );
 }
 
-export default function Logbook({ cases, visibleIds, onOpen }) {
+export default function Logbook({ cases, visibleIds, onOpen, children }) {
   const byTier = useMemo(() => {
     const groups = TIERS.map(() => []);
     cases.forEach((c) => groups[c.tier].push(c));
@@ -29,6 +29,7 @@ export default function Logbook({ cases, visibleIds, onOpen }) {
 
   return (
     <div className="lb-wrap">
+      {children /* e.g. a "Did you know?" fact card above the tiers */}
       {TIERS.map((t, i) => {
         const list = byTier[i];
         if (!list.length) return null;

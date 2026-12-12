@@ -1,11 +1,13 @@
 import React, { useState, useMemo, useEffect, useRef } from "react";
-import { CASES, TIERS, overallKey, isImprovement, natureLabel } from "./data/model.js";
+import { CASES, TIERS, overallKey, isImprovement, natureLabel, caseById } from "./data/model.js";
 import { industryStyle } from "./data/industries.js";
 import Icon from "./components/Icon.jsx";
 import SeaChart from "./components/SeaChart.jsx";
 import Logbook from "./components/Logbook.jsx";
+import HelpPage, { HELP_CSS } from "./components/HelpPage.jsx";
 import { IMPACT } from "./data/impact.js";
 import { buildFlow, flowState, STATE_TXT } from "./data/flow.js";
+import { CONCEPTS, pickFact, rememberFact } from "./data/facts.js";
 
 /* =====================================================================
    Future Industry in a Box — Case Library
@@ -252,7 +254,7 @@ function RouteFlow({ c }) {
     return () => clearTimeout(t);
   }, [playing, moment, last]);
 
-  if (!f.nodes.length) return <div className="missing">No flow nodes in the workbook for this case yet.</div>;
+  if (!f.nodes.length) return <EmptyWithFact>No flow nodes in the workbook for this case yet.</EmptyWithFact>;
 
   const m = f.moments[moment];
   const S = flowState(f, m);
@@ -346,7 +348,7 @@ function YourCall({ c, onToLab }) {
   const [tried, setTried] = useState(false);
   const [shake, setShake] = useState(null);
 
-  if (opts.length < 2) return <div className="missing">Not enough scored options for a prediction here yet.</div>;
+  if (opts.length < 2) return <EmptyWithFact>Not enough scored options for a prediction here yet.</EmptyWithFact>;
 
   const score = (no) => c.scores[no].overall;
   const best = Math.max(...opts.map((d) => score(d.decision_no)));
@@ -548,6 +550,60 @@ function ImpactGrid({ items }) {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/* "Did you know?" — a random supply chain fact (src/data/facts.js), picked
+   fresh every time the card mounts, so a reload or coming back to a view
+   shows a new one. Where the fact maps to a concept, a small "You're
+   learning" line names it; where it maps to cases, "See it happen" links
+   open them (only when onOpen is given). `prefer` narrows the pool, e.g. to
+   facts about the case being viewed. */
+const shortCaseName = (id) => {
+  const name = caseById(id)?.name || id;
+  return name.split(/\s+[—–]\s+|\s*\(/)[0];
+};
+function FactCard({ variant = "inline", prefer, currentCaseId, onOpen, onClose }) {
+  const [fact, setFact] = useState(() => pickFact(prefer));
+  useEffect(() => { rememberFact(fact.id); }, [fact.id]);
+  const concept = fact.concept ? CONCEPTS[fact.concept] : null;
+  const links = onOpen ? (fact.cases || []).filter((id) => id !== currentCaseId && caseById(id)) : [];
+  return (
+    <aside className={`fact fact-${variant}`} aria-label="Supply chain fact">
+      <div className="fact-head">
+        <span className="fact-badge"><Icon name="bulb" size={14} /> Did you know?</span>
+        <button className="fact-btn" onClick={() => setFact(pickFact(prefer))} aria-label="Show another fact">Another</button>
+        {onClose && (
+          <button className="fact-btn fact-close" onClick={onClose} aria-label="Minimise fact"><Icon name="close" size={14} /></button>
+        )}
+      </div>
+      <p className="fact-text">{fact.text}</p>
+      {concept && (
+        <p className="fact-concept">
+          <span className="fact-concept-label">You're learning</span> <b>{concept.name}</b>: {concept.line}
+        </p>
+      )}
+      {links.length > 0 && (
+        <div className="fact-links">
+          See it happen
+          {links.map((id) => (
+            <button key={id} className="fact-link" onClick={() => onOpen(id)}>
+              {id} · {shortCaseName(id)} <Icon name="arrowRight" size={13} />
+            </button>
+          ))}
+        </div>
+      )}
+    </aside>
+  );
+}
+
+/* A section with no data yet: say so, and fill the gap with a fact. */
+function EmptyWithFact({ children }) {
+  return (
+    <div className="missing">
+      {children}
+      <FactCard variant="plain" />
     </div>
   );
 }
@@ -807,7 +863,7 @@ function FileFold({ title, children }) {
   );
 }
 
-function CaseDetail({ c, onBack, onPrev, onNext }) {
+function CaseDetail({ c, onBack, onPrev, onNext, onOpenCase, onOpenHelp }) {
   const [activeSection, setActiveSection] = useState(SECTIONS[0].id);
   const sectionRefs = useRef({});
 
@@ -849,6 +905,12 @@ function CaseDetail({ c, onBack, onPrev, onNext }) {
       <div className="detail voyage-sections">
         <section id="sec-comic" ref={setSectionRef("sec-comic")} className="voyage-section">
           <SectionHead title="Comic" />
+          {c.comic && (
+            <p className="ai-note">
+              <Icon name="image" size={14} /> Comic artwork made with the help of AI.{" "}
+              <button className="link-btn" onClick={onOpenHelp}>What this means</button>
+            </p>
+          )}
           <ComicMode c={c} onFinish={() => {}} />
         </section>
 
@@ -857,7 +919,7 @@ function CaseDetail({ c, onBack, onPrev, onNext }) {
           {impact.length ? (
             <ImpactGrid items={impact} />
           ) : (
-            <div className="missing">Impact figures for {c.id} aren't in src/data/impact.js yet.</div>
+            <EmptyWithFact>Impact figures for {c.id} aren't in src/data/impact.js yet.</EmptyWithFact>
           )}
         </section>
 
@@ -937,6 +999,14 @@ function CaseDetail({ c, onBack, onPrev, onNext }) {
         </section>
       </div>
 
+      <div className="detail detail-fact">
+        <FactCard
+          prefer={(f) => (f.cases || []).includes(c.id)}
+          currentCaseId={c.id}
+          onOpen={onOpenCase}
+        />
+      </div>
+
       <div className="detail-nav">
         <button className="nav-btn" onClick={onPrev}><Icon name="arrowLeft" size={15} /> Previous case</button>
         <button className="nav-btn next" onClick={onNext}>Next case <Icon name="arrowRight" size={15} /></button>
@@ -955,6 +1025,9 @@ export default function App() {
   // The top bar starts folded away so the islands get the whole screen;
   // the floating "Menu" button opens it, "Hide" inside the bar closes it.
   const [navOpen, setNavOpen] = useState(false);
+  // The map's fact card shrinks to a small pill (so it never permanently
+  // hides a port); tapping the pill brings it back with a new fact.
+  const [mapFactMin, setMapFactMin] = useState(false);
 
   const filtered = useMemo(() => {
     return tierFilter == null ? CASES : CASES.filter((c) => c.tier === tierFilter);
@@ -969,13 +1042,17 @@ export default function App() {
     setSelected(navList[(i + dir + navList.length) % navList.length].id);
   };
 
-  const openCase = (id) => { setSelected(id); scrollStageTop(); };
+  const openCase = (id) => { setHelpOpen(false); setSelected(id); scrollStageTop(); };
   const visibleIds = useMemo(() => new Set(filtered.map((c) => c.id)), [filtered]);
   const backToGrid = () => { setSelected(null); scrollStageTop(); };
+  // Help sits on top of whatever was open (map or a case); Back returns there.
+  const [helpOpen, setHelpOpen] = useState(false);
+  const openHelp = () => { setHelpOpen(true); setNavOpen(false); scrollStageTop(); };
+  const closeHelp = () => { setHelpOpen(false); scrollStageTop(); };
 
   return (
     <div className="fib-app">
-      <style>{CSS}</style>
+      <style>{CSS + HELP_CSS}</style>
 
       {!navOpen && (
         <button className="nav-open-btn" onClick={() => setNavOpen(true)} aria-expanded="false" aria-controls="topbar">
@@ -1000,13 +1077,7 @@ export default function App() {
           </div>
           <div className="topbar-right">
             <nav className="topnav">
-              <span className="help-wrap">
-                <a href="#" onClick={(e) => e.preventDefault()} aria-describedby="help-wip-tip">Help</a>
-                <span className="wip-tip" id="help-wip-tip" role="tooltip">
-                  <span className="wip-emoji" aria-hidden="true">🐣</span>
-                  <strong>Lead time: a little longer!</strong> This hasn't shipped yet. We're working through the backlog, promise.
-                </span>
-              </span>
+              <a href="#" onClick={(e) => { e.preventDefault(); openHelp(); }} aria-current={helpOpen ? "page" : undefined}>Help</a>
               <span className="help-wrap">
                 <a href={MOODLE_URL} target="_blank" rel="noopener noreferrer" aria-describedby="about-hi-tip">About us</a>
                 <span className="wip-tip tip-green" id="about-hi-tip" role="tooltip">
@@ -1031,7 +1102,7 @@ export default function App() {
           </div>
         </div>
 
-        {!selectedCase && (
+        {!selectedCase && !helpOpen && (
           <>
             <div className="filterbar">
               <span className="filterbar-label">Difficulty</span>
@@ -1056,18 +1127,35 @@ export default function App() {
       </div>
 
       <main className="main-stage">
-        {selectedCase ? (
+        {/* The sea chart stays mounted (just hidden) while a case is open, so
+            going back is instant instead of redrawing the whole map. */}
+        {view === "chart" && <SeaChart cases={CASES} visibleIds={visibleIds} onOpen={openCase} hidden={!!selectedCase || helpOpen} />}
+        {helpOpen ? (
+          <HelpPage onBack={closeHelp} />
+        ) : selectedCase ? (
           <CaseDetail
             key={selectedCase.id}
             c={selectedCase}
             onBack={backToGrid}
             onPrev={() => step(-1)}
             onNext={() => step(1)}
+            onOpenCase={openCase}
+            onOpenHelp={openHelp}
           />
         ) : view === "chart" ? (
-          <SeaChart cases={CASES} visibleIds={visibleIds} onOpen={openCase} />
+          <>
+            {mapFactMin ? (
+              <button className="fact-pill" onClick={() => setMapFactMin(false)} aria-label="Show a supply chain fact">
+                <Icon name="bulb" size={15} /> Did you know?
+              </button>
+            ) : (
+              <FactCard variant="float" onOpen={openCase} onClose={() => setMapFactMin(true)} />
+            )}
+          </>
         ) : (
-          <Logbook cases={CASES} visibleIds={visibleIds} onOpen={openCase} />
+          <Logbook cases={CASES} visibleIds={visibleIds} onOpen={openCase}>
+            <FactCard variant="banner" onOpen={openCase} />
+          </Logbook>
         )}
       </main>
     </div>
@@ -1121,7 +1209,7 @@ const CSS = `
 .topbar-right{display:flex;align-items:center;gap:22px;}
 .topnav{display:flex;align-items:center;gap:18px;}
 .topnav a{font-size:13.5px;color:#E2F0F7;text-decoration:none;font-weight:500;padding-bottom:2px;border-bottom:1.5px solid transparent;transition:border-color .15s ease;}
-.topnav a:hover{border-bottom-color:#E2F0F7;}
+.topnav a:hover,.topnav a[aria-current]{border-bottom-color:#E2F0F7;}
 .case-count{font-size:13px;color:#9DC0D4;}
 .view-toggle{font-size:13px;font-weight:600;color:#E2F0F7;background:#173C52;border:1.5px solid #2F6683;border-radius:100px;padding:6px 14px;cursor:pointer;transition:border-color .15s ease,background .15s ease,color .15s ease;}
 .view-toggle:hover{border-color:#F2F8FA;color:#F2F8FA;}
@@ -1147,6 +1235,8 @@ const CSS = `
 /* "Still hatching" tooltip on Help. Opens just below the link (the top bar has
    too little headroom above it), layered over everything on the page. */
 .help-wrap{position:relative;display:inline-flex;}
+.ai-note{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin:-6px 0 12px;}
+.link-btn{background:none;border:none;padding:0;font:inherit;font-weight:700;color:#1D6FA5;text-decoration:underline;text-underline-offset:2px;cursor:pointer;}
 .wip-tip{position:absolute;top:calc(100% + 12px);left:50%;z-index:100;
   width:max-content;max-width:230px;transform:translate(-50%,4px);
   display:block;text-align:center;font-size:12px;line-height:1.5;color:var(--ink);font-weight:400;
@@ -1472,6 +1562,30 @@ details.file summary{cursor:pointer;padding:14px 16px;font-weight:700;font-famil
 .kpi{border:1.5px solid #E7ECE8;border-radius:10px;padding:10px 12px;}
 .kpi b{display:block;font-size:12.5px;margin-bottom:3px;}
 .kpi span{font-size:12.5px;color:var(--muted);line-height:1.45;}
+/* "Did you know?" fact cards */
+.fact{font-family:'Inter',sans-serif;color:var(--ink);}
+.fact-head{display:flex;align-items:center;gap:8px;margin-bottom:8px;}
+.fact-badge{display:inline-flex;align-items:center;gap:6px;background:#FFF1C7;color:#7A5400;font-size:11.5px;font-weight:700;letter-spacing:.02em;padding:4px 10px;border-radius:999px;}
+.fact-btn{margin-left:auto;background:none;border:1.5px solid var(--hairline-strong);color:var(--muted);border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;}
+.fact-btn:hover{border-color:var(--ink);color:var(--ink);}
+.fact-btn.fact-close{margin-left:0;padding:3px 6px;}
+.fact-btn:focus-visible,.fact-link:focus-visible{outline:3px solid #FFC83D;outline-offset:2px;}
+.fact-text{margin:0;font-size:14.5px;line-height:1.5;font-weight:500;}
+.fact-concept{margin:8px 0 0;font-size:12.5px;line-height:1.45;color:var(--muted);}
+.fact-concept-label{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#126B5D;background:var(--improvement-tint);padding:2px 6px;border-radius:4px;margin-right:2px;}
+.fact-concept b{color:var(--ink);}
+.fact-links{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;font-size:12px;color:var(--muted);font-weight:600;}
+.fact-link{display:inline-flex;align-items:center;gap:5px;background:var(--canvas);border:1.5px solid var(--hairline);border-radius:999px;padding:4px 10px;font-size:12px;font-weight:600;color:var(--ink);cursor:pointer;}
+.fact-link:hover{border-color:var(--ink);}
+.fact-float{position:absolute;left:16px;bottom:16px;z-index:20;width:min(360px,calc(100% - 32px));background:#FFFFFF;border-radius:16px;padding:14px 16px;box-shadow:0 12px 34px rgba(14,42,59,.28);animation:factIn .4s ease-out;}
+.fact-banner,.fact-inline{background:linear-gradient(160deg,#FFF6DC,#FFFFFF 60%);border:1.5px solid var(--hairline);border-radius:16px;padding:16px 18px;}
+.fact-plain{margin-top:14px;padding-top:14px;border-top:1px dashed var(--hairline-strong);}
+.detail-fact{padding-top:34px;padding-bottom:0;}
+.fact-pill{position:absolute;left:16px;bottom:16px;z-index:20;display:inline-flex;align-items:center;gap:7px;background:#FFF1C7;color:#7A5400;border:none;border-radius:999px;padding:9px 14px;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 6px 20px rgba(14,42,59,.3);transition:transform .15s ease;}
+.fact-pill:hover{transform:translateY(-1px);}
+.fact-pill:focus-visible{outline:3px solid #0E2A3B;outline-offset:2px;}
+@keyframes factIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.fact-float{animation:none;}}
 /* Bottom case nav */
 .detail-nav{max-width:1180px;margin:40px auto 0;padding:24px 48px 100px;display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--hairline);}
 .nav-btn{display:flex;align-items:center;gap:8px;background:none;border:none;cursor:pointer;color:var(--ink);font-size:13.5px;font-weight:500;padding:8px;}
