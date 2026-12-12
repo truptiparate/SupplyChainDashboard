@@ -2,7 +2,8 @@
    game can be saved in sessionStorage and resumed. Random numbers come from a seed kept in the state.
 
    Goal: be the first to hold all 4 links of a supply chain (Source, Make, Move, Sell).
-   - Case space   → answer the case's dilemma (which move scored best?). Right = you win that
+   - Case space   → answer the case's dilemma (which move scored best?), or ~30% of the time
+                    "guess the number" from its Impact tiles. Right = you win that
                     stage's link (or a shield, if you already have it). Wrong = the next player
                     may steal it from the options left.
    - Shock space  → a real disruption breaks that stage's link for EVERY player. A shield absorbs
@@ -10,9 +11,14 @@
    - Boost space  → a real improvement gives you its stage's link (or a shield on it).
    - HQ           → shields one of your links.
    After MAX_ROUNDS, the most links wins (ties: most right answers). */
-import { makeQuestion, makeEvent } from "./deck.js";
+import { makeQuestion, makeNumberQuestion, makeEvent } from "./deck.js";
 
 export const MAX_ROUNDS = 12;
+/* Share of case spaces that ask "guess the number" (when the stage has number cases).
+   Rescues are always dilemmas. */
+export const NUMBER_SHARE = 0.3;
+/* Save format. Bump it when the state shape changes: older saved games are then ignored. */
+export const SAVE_VERSION = 2;
 export const MASCOTS = ["ship", "truck", "plane", "factory"];
 
 /* 20 spaces around a 6×6 ring, clockwise from the top-left corner (HQ).
@@ -57,7 +63,7 @@ function draw(st, key, list) {
 
 export function newGame(players, deck, seed = (Date.now() ^ (Math.random() * 1e9)) | 0) {
   return {
-    v: 1,
+    v: SAVE_VERSION,
     id: seed, // fixed per game (seed itself advances with every random draw)
     seed,
     players: players.map((p, i) => ({
@@ -75,8 +81,8 @@ export function newGame(players, deck, seed = (Date.now() ^ (Math.random() * 1e9
     move: null,
     card: null,
     note: "",
-    pools: { byStage: deck.byStage, shocks: deck.shocks, boosts: deck.boosts },
-    used: { q: [], shock: [], boost: [] },
+    pools: { byStage: deck.byStage, numByStage: deck.numByStage || deck.byStage.map(() => []), shocks: deck.shocks, boosts: deck.boosts },
+    used: { q: [], num: [], shock: [], boost: [] },
     log: [],
     winners: null,
     endReason: null,
@@ -104,7 +110,14 @@ function seenStory(st, caseId) {
   if (caseId && !st.used.q.includes(caseId)) st.used.q.push(caseId);
 }
 
-function questionFor(st, stage) {
+/* The question on a case space: usually the case's dilemma, sometimes "guess the number".
+   `numbers` is false for rescues, which are always dilemmas. */
+function questionFor(st, stage, numbers = true) {
+  const nums = st.pools.numByStage[stage];
+  if (numbers && nums.length && rnd(st) < NUMBER_SHARE) {
+    const q = makeNumberQuestion(draw(st, "num", nums), () => rnd(st));
+    if (q) return q;
+  }
   const pool = st.pools.byStage[stage].length ? st.pools.byStage[stage] : st.pools.byStage.flat();
   const id = draw(st, "q", pool);
   return id ? makeQuestion(id, () => rnd(st)) : null;
@@ -193,18 +206,18 @@ export function reduce(state, action) {
           p.right++;
           const got = award(st, card.answering, card.stage);
           card.result = { ok: true, who: card.answering, got };
-          st.log.push({ caseId: q.caseId, kind: card.steal ? "steal" : "question", who: card.answering, ok: true });
+          st.log.push({ caseId: q.caseId, kind: card.steal ? "steal" : "question", type: q.type, who: card.answering, ok: true });
           checkChain(st);
           st.phase = "reveal";
         } else {
           card.tried.push(i);
           const left = q.options.length - card.tried.length;
           if (!card.steal && st.players.length > 1 && left >= 2) {
-            st.log.push({ caseId: q.caseId, kind: "question", who: card.answering, ok: false });
+            st.log.push({ caseId: q.caseId, kind: "question", type: q.type, who: card.answering, ok: false });
             card.steal = true;
             card.answering = (card.owner + 1) % st.players.length;
           } else {
-            st.log.push({ caseId: q.caseId, kind: card.steal ? "steal" : "question", who: card.answering, ok: false });
+            st.log.push({ caseId: q.caseId, kind: card.steal ? "steal" : "question", type: q.type, who: card.answering, ok: false });
             card.result = { ok: false, who: card.answering, got: null };
             st.phase = "reveal";
           }
@@ -233,7 +246,7 @@ export function reduce(state, action) {
           // the first rescuer answers the shock case's own dilemma (when it has one); everyone after
           // gets a fresh question for that stage, since the first answer was revealed on screen
           const own = card.ev.hasQuestion && !card.ownUsed;
-          const q = own ? makeQuestion(card.ev.caseId, () => rnd(st)) : questionFor(st, card.ev.stage);
+          const q = own ? makeQuestion(card.ev.caseId, () => rnd(st)) : questionFor(st, card.ev.stage, false);
           if (own) card.ownUsed = true;
           if (!q) { st.players[who].links[card.ev.stage] = false; card.outcomes.find((x) => x.who === who).what = "lost"; return st; }
           card.rescue = { who, q, own, pick: null, ok: null };

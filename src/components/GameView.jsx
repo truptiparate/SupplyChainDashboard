@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Icon from "./Icon.jsx";
 import { caseById } from "../data/model.js";
+import { toneColor, metricTone } from "../lib/tone.js";
 import { STAGE_STYLE, buildDeck, shortName } from "../game/deck.js";
-import { BOARD, MASCOTS, MAX_ROUNDS, newGame, reduce, spaceCell, standings } from "../game/engine.js";
+import { BOARD, MASCOTS, MAX_ROUNDS, SAVE_VERSION, newGame, reduce, spaceCell, standings } from "../game/engine.js";
+import { GameScene, readPalette, webglAvailable } from "../game/three/GameScene.js";
 
 /* Chain Reaction, at #/play: a board game built from the case library.
    Rules and state live in src/game/engine.js (pure reducer); questions and cards come from
@@ -18,13 +20,19 @@ const STEP_MS = 170;
 const loadSaved = () => {
   try {
     const s = JSON.parse(sessionStorage.getItem(SAVE_KEY) || "null");
-    return s && s.game && s.game.v === 1 ? s : null;
+    return s && s.game && s.game.v === SAVE_VERSION ? s : null;
   } catch { return null; }
 };
 const saveGame = (s) => {
   try { s ? sessionStorage.setItem(SAVE_KEY, JSON.stringify(s)) : sessionStorage.removeItem(SAVE_KEY); } catch { /* storage off: the game just won't survive a refresh */ }
 };
+const FLY_PHASES = ["question", "event"]; // a landing that draws a card (3D: it flies out of its pile)
 const reducedMotion = () => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+/* 3D board unless WebGL is missing or the player picked "2D" (kept in localStorage). */
+const FLAT_KEY = "fibGame2D";
+let glOk = null;
+const canGL = () => (glOk ??= webglAvailable());
+const wants2D = () => { try { return localStorage.getItem(FLAT_KEY) === "1"; } catch { return false; } };
 
 export default function GameView({ filtered, all, filtersOn, caseHref, homeHref }) {
   const [session, setSession] = useState(loadSaved); // { game, setup }
@@ -59,6 +67,18 @@ export default function GameView({ filtered, all, filtersOn, caseHref, homeHref 
       <style>{GAME_CSS}</style>
     </div>
   );
+}
+
+/* A screen that replaces the one holding focus (Pause → setup, the last Continue → debrief)
+   moves focus to its heading, so keyboard and screen-reader users land on the new screen instead
+   of the page body. It never takes focus from something that still has it. */
+function useLandingFocus() {
+  const ref = useRef(null);
+  useEffect(() => {
+    const a = document.activeElement;
+    if (!a || a === document.body) ref.current?.focus({ preventScroll: true });
+  }, []);
+  return ref;
 }
 
 /* ------------------------------------------------------------------ pieces */
@@ -107,6 +127,7 @@ function Die({ face, rolling }) {
 /* ------------------------------------------------------------------ setup */
 
 function Setup({ initial, filtered, all, filtersOn, resumable, onResume, onStart }) {
+  const headRef = useLandingFocus();
   const [players, setPlayers] = useState(initial?.players || [
     { name: "Team 1", mascot: "ship" },
     { name: "Team 2", mascot: "truck" },
@@ -115,10 +136,17 @@ function Setup({ initial, filtered, all, filtersOn, resumable, onResume, onStart
   const src = source === "filtered" && filtersOn ? filtered : all;
   const deck = useMemo(() => buildDeck(src, all), [src, all]);
 
-  const setCount = (n) => setPlayers((ps) => Array.from({ length: n }, (_, i) => ps[i] || {
-    name: `Team ${i + 1}`,
-    mascot: MASCOTS.find((m) => !ps.slice(0, i).some((p) => p.mascot === m)) || MASCOTS[i % 4],
-  }));
+  // new players get a mascot nobody has yet (checked against the players added before them too)
+  const setCount = (n) => setPlayers((ps) => {
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      out.push(ps[i] || {
+        name: `Team ${i + 1}`,
+        mascot: MASCOTS.find((m) => !out.some((p) => p.mascot === m)) || MASCOTS[i % 4],
+      });
+    }
+    return out;
+  });
   const edit = (i, patch) => setPlayers((ps) => ps.map((p, j) => {
     if (j === i) return { ...p, ...patch };
     // picking a mascot someone else has swaps the two
@@ -128,6 +156,7 @@ function Setup({ initial, filtered, all, filtersOn, resumable, onResume, onStart
 
   return (
     <div className="gm-setup">
+      <Backdrop players={players} />
       {resumable && (
         <div className="gm-resume" role="status">
           <span>A game is in progress.</span>
@@ -136,7 +165,7 @@ function Setup({ initial, filtered, all, filtersOn, resumable, onResume, onStart
       )}
       <section className="gm-hero hud">
         <p className="kicker">A board game from the case library</p>
-        <h1>Chain Reaction</h1>
+        <h1 ref={headRef} tabIndex={-1}>Chain Reaction</h1>
         <p className="gm-goal">Build a supply chain of 4 links, <b>Source → Make → Move → Sell</b>, before a disaster breaks it.</p>
         <Chain p={{ links: [true, true, false, false], shields: [false, true, false, false] }} />
       </section>
@@ -144,7 +173,7 @@ function Setup({ initial, filtered, all, filtersOn, resumable, onResume, onStart
       <section className="gm-rules" aria-label="How to play">
         <div className="gm-rule">
           <span className="gm-rule-ic case"><Icon name="speech" size={20} /></span>
-          <div><b>Case spaces</b><p>A real company's dilemma. Pick the move that scored best and win that stage's link. Miss it, and the next player can steal it.</p></div>
+          <div><b>Case spaces</b><p>A real company's dilemma: pick the move that scored best and win that stage's link. Sometimes it's a quick &ldquo;guess the number&rdquo; instead. Miss it, and the next player can steal it.</p></div>
         </div>
         <div className="gm-rule">
           <span className="gm-rule-ic shock"><Icon name="zap" size={20} /></span>
@@ -240,6 +269,7 @@ function Play({ game, dispatch, onQuit }) {
   const [disp, setDisp] = useState(() => game.players.map((p) => p.pos));
   const [anim, setAnim] = useState(null); // "dice" | "hop" | null
   const [face, setFace] = useState(game.die);
+  const [flat, setFlat] = useState(() => wants2D() || !canGL());
   const seen = useRef(game.move?.n ?? 0);
   const rollRef = useRef(null);
   const cardRef = useRef(null);
@@ -254,6 +284,11 @@ function Play({ game, dispatch, onQuit }) {
       return;
     }
     seen.current = mv.n;
+    if (!flat) {
+      // 3D: the scene tumbles the die and hops the piece, then calls settle() (see Board3D)
+      setAnim("scene");
+      return undefined;
+    }
     const timers = [];
     setAnim("dice");
     const spin = setInterval(() => setFace(1 + Math.floor(Math.random() * 6)), 70);
@@ -275,8 +310,62 @@ function Play({ game, dispatch, onQuit }) {
     };
   }, [mv?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // the 3D roll finished (or was cut short): land everyone where they really are. If the landing
+  // drew a card, the scene first flies it out of its pile (anim "card"), once per move: a refresh
+  // mid-card shows the dialog straight away.
+  const flewN = useRef(game.move?.n ?? 0);
+  const [flight, setFlight] = useState(null); // { n, rect }: the drawn card's last screen rectangle
+  const settle = () => {
+    const fly = !flat && !reduced && !!game.card && FLY_PHASES.includes(game.phase) && !!game.move && flewN.current !== game.move.n;
+    if (game.move) flewN.current = game.move.n;
+    setAnim(fly ? "card" : null);
+    setFace(game.die);
+    setDisp(game.players.map((p) => p.pos));
+  };
+  const drawn = (rect) => {
+    setFlight(rect ? { n: flewN.current, rect } : null);
+    setAnim(null);
+  };
+  // switching boards mid-roll: no animation is waiting any more
+  useEffect(() => { if (anim) settle(); }, [flat]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const card = game.card;
   const cardOpen = !anim && !!card && ["question", "reveal", "event", "rescue"].includes(game.phase);
+  const flown = !!flight && flight.n === game.move?.n;
+
+  // a screen-reader line narrating each roll and its results (a polite live region)
+  const [say, setSay] = useState("");
+  const saidMove = useRef(mv?.n ?? 0);
+  const saidLog = useRef(game.log.length);
+  useEffect(() => {
+    const parts = [];
+    if (mv && mv.n !== saidMove.current) {
+      const to = (mv.from + mv.die) % BOARD.length;
+      parts.push(`${names[mv.who]} rolled a ${mv.die} and moves to space ${to + 1}, ${spaceLabel(BOARD[to])}.`);
+    }
+    if (game.log.length > saidLog.current) parts.push(...game.log.slice(saidLog.current).map((l) => `${feedLine(l, names).replace(/^\S+\s/, "")}.`));
+    saidMove.current = mv?.n ?? 0;
+    saidLog.current = game.log.length;
+    if (parts.length) setSay(parts.join(" "));
+  }, [mv?.n, game.log.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the dialog takes over from the flying card: it starts at the card's rectangle and grows into
+  // place (FLIP), its contents fading in, while the backdrop fades up
+  const flipped = useRef(null);
+  useLayoutEffect(() => {
+    const el = cardRef.current;
+    if (!cardOpen || !flown || !el || flipped.current === flight.n) return;
+    flipped.current = flight.n;
+    const d = el.getBoundingClientRect(), r = flight.rect;
+    if (!d.width || !d.height || !el.animate) return;
+    const ease = "cubic-bezier(.2,.8,.2,1)";
+    el.animate([
+      { transformOrigin: "0 0", transform: `translate(${r.left - d.left}px,${r.top - d.top}px) scale(${r.width / d.width},${r.height / d.height})` },
+      { transformOrigin: "0 0", transform: "none" },
+    ], { duration: 420, easing: ease });
+    [...el.children].forEach((c) => c.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, delay: 160, easing: ease, fill: "backwards" }));
+    el.parentElement?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: ease });
+  }, [cardOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   const canRoll = game.phase === "roll" && !anim;
   const roll = () => canRoll && dispatch({ type: "roll" });
   const answerable = cardOpen && ((game.phase === "question") || (game.phase === "rescue" && card.rescue?.ok == null));
@@ -314,6 +403,25 @@ function Play({ game, dispatch, onQuit }) {
 
   const cur = game.players[game.turn];
   const feed = game.log.slice(-5).reverse();
+  const pickView = (two) => {
+    if (!two && !canGL()) return;
+    setFlat(two);
+    try { two ? localStorage.setItem(FLAT_KEY, "1") : localStorage.removeItem(FLAT_KEY); } catch { /* not saved */ }
+  };
+  // turn, die and Roll: the middle of the 2D board, a panel over the 3D one
+  const centre = (
+    <>
+      <p className="gm-turn"><Token i={game.turn} p={cur} size={14} /> <span><b>{cur.name}</b>&rsquo;s turn</span></p>
+      {flat ? <Die face={face} rolling={anim === "dice"} />
+        : null}
+      <span className="gm-sr" role="status">{say}</span>
+      <button ref={rollRef} type="button" className="gm-btn primary roll" disabled={!canRoll} onClick={roll}>
+        {anim === "card" ? "Drawing a card…" : anim ? "Moving…" : "Roll the die"}
+      </button>
+      <p className="gm-note" aria-live="polite">{!anim && game.note}</p>
+      <p className="gm-goal-s">First to link <b>Source → Make → Move → Sell</b> wins</p>
+    </>
+  );
   return (
     <div className="gm-play">
       <header className="gm-head">
@@ -321,10 +429,23 @@ function Play({ game, dispatch, onQuit }) {
           <p className="kicker">Chain Reaction</p>
           <h1>Round {game.round} <span>of {MAX_ROUNDS}</span></h1>
         </div>
-        <button type="button" className="gm-btn" onClick={onQuit}>Pause &amp; settings</button>
+        <div className="gm-head-r">
+          {canGL() && (
+            <div className="gm-seg sm" role="radiogroup" aria-label="Board view">
+              <button type="button" role="radio" aria-checked={!flat} onClick={() => pickView(false)}>3D</button>
+              <button type="button" role="radio" aria-checked={flat} onClick={() => pickView(true)}>2D</button>
+            </div>
+          )}
+          <button type="button" className="gm-btn" onClick={onQuit}>Pause &amp; settings</button>
+        </div>
       </header>
 
       <div className="gm-layout">
+        {!flat ? (
+          <Board3D game={game} disp={disp} names={names} rolling={anim === "scene"} onSettled={settle}
+            drawing={anim === "card"} onDrawn={drawn}
+            onFail={() => { glOk = false; setFlat(true); }}>{centre}</Board3D>
+        ) : (
         <div className="gm-board" aria-label="Game board">
           {BOARD.map((sp, i) => {
             const [r, c] = spaceCell(i);
@@ -339,18 +460,11 @@ function Play({ game, dispatch, onQuit }) {
               </div>
             );
           })}
-          <div className="gm-centre">
-            <p className="gm-turn"><Token i={game.turn} p={cur} size={14} /> <span><b>{cur.name}</b>&rsquo;s turn</span></p>
-            <Die face={face} rolling={anim === "dice"} />
-            <button ref={rollRef} type="button" className="gm-btn primary roll" disabled={!canRoll} onClick={roll}>
-              {anim ? "Moving…" : "Roll the die"}
-            </button>
-            <p className="gm-note" aria-live="polite">{!anim && game.note}</p>
-            <p className="gm-goal-s">First to link <b>Source → Make → Move → Sell</b> wins</p>
-          </div>
+          <div className="gm-centre">{centre}</div>
         </div>
+        )}
 
-        <aside className="gm-side" aria-label="Players">
+        <aside className={`gm-side${flat ? "" : " compact"}`} aria-label="Players">
           {game.players.map((p, i) => {
             const n = p.links.filter(Boolean).length;
             return (
@@ -361,7 +475,7 @@ function Play({ game, dispatch, onQuit }) {
                   <span className="gm-pl-n">{n}/4</span>
                   {i === game.turn && <span className="gm-badge">Turn</span>}
                 </div>
-                <Chain p={p} />
+                <Chain p={p} small={!flat} />
               </div>
             );
           })}
@@ -376,7 +490,7 @@ function Play({ game, dispatch, onQuit }) {
 
       {cardOpen && (
         <div className="gm-veil">
-          <div ref={cardRef} className={`gm-card k-${card.kind}`} role="dialog" aria-modal="true" aria-labelledby="gm-card-title"
+          <div ref={cardRef} className={`gm-card k-${card.kind}${flown ? " flown" : ""}`} role="dialog" aria-modal="true" aria-labelledby="gm-card-title"
             style={{ "--st": STAGE_STYLE[card.kind === "question" ? card.stage : card.ev.stage].hex }}>
             {card.kind === "question"
               ? <QuestionCard game={game} card={card} names={names} dispatch={dispatch} />
@@ -388,20 +502,194 @@ function Play({ game, dispatch, onQuit }) {
   );
 }
 
+/* The three.js board (src/game/three/). The scene is rebuilt when the theme changes, so its
+   colours always come from the current tokens; the HTML turn panel sits over it. If WebGL fails
+   to start, onFail switches the game to the 2D board. */
+const cssColor = (el, v) => {
+  const m = /^var\((--[\w-]+)\)$/.exec(v);
+  return m ? getComputedStyle(el).getPropertyValue(m[1]).trim() : v;
+};
+
+/* The theme ("future"/"classic") of the app around `ref`; scenes are rebuilt when it changes. */
+function useSceneTheme(ref) {
+  const [theme, setTheme] = useState(null);
+  useEffect(() => {
+    const app = ref.current?.closest("[data-theme]");
+    if (!app) return undefined;
+    setTheme(app.getAttribute("data-theme"));
+    const mo = new MutationObserver(() => setTheme(app.getAttribute("data-theme")));
+    mo.observe(app, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => mo.disconnect();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return theme;
+}
+
+/* The players as the scene needs them: name, mascot and the player colour resolved from its token. */
+const scenePlayers = (host, players) => players.map((p, i) => ({ name: p.name, mascot: p.mascot, color: cssColor(host, P_COLORS[i]) }));
+
+/* The big moments once a piece has landed (fx.js): a shock flashes its stage's tiles and the docks
+   it hits and shakes the camera; a boost sends up teal sparks. */
+function landFx(sc, game, mv) {
+  const card = game.card;
+  if (!card || !mv) return;
+  if (card.kind === "shock") sc.shockFx(card.ev.stage, card.outcomes.filter((o) => o.what !== "safe").map((o) => o.who));
+  else if (card.kind === "boost") sc.boostFx(mv.who, card.ev.stage);
+}
+
+/* Setup and debrief stand over a live board: a non-interactive scene fixed behind the panels that
+   turns slowly. Setup shows the chosen pieces on HQ (rebuilt shortly after the players change);
+   the debrief shows where everyone ended, their chains, and confetti once per game. Not shown on
+   the 2D board, on phones or without WebGL; still (no spin, no confetti) under reduced motion. */
+const confettiDone = new Set();
+function Backdrop({ players, game = null }) {
+  const hostRef = useRef(null);
+  const theme = useSceneTheme(hostRef);
+  const sig = players.map((p) => `${p.name}\u0001${p.mascot}`).join("\u0002");
+  const [built, setBuilt] = useState(sig);
+  useEffect(() => { const t = setTimeout(() => setBuilt(sig), 450); return () => clearTimeout(t); }, [sig]);
+  // phones: the panels cover nearly all of it, so it isn't worth drawing
+  const [lost, setLost] = useState(false);
+  const on = !lost && canGL() && !wants2D() && !window.matchMedia?.("(max-width: 640px)").matches;
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!on || !host || theme == null) return undefined;
+    let sc;
+    try {
+      sc = new GameScene(host, { palette: readPalette(host), players: scenePlayers(host, players), reduced: reducedMotion(), backdrop: true, onLost: () => setLost(true) });
+    } catch { return undefined; }
+    host.__scene = sc; // for tests
+    const empty = () => ({ links: [false, false, false, false], shields: [false, false, false, false] });
+    sc.sync({ positions: game ? game.players.map((p) => p.pos) : players.map(() => 0), turn: -1, players: game ? game.players : players.map(empty) });
+    if (game?.winners && !confettiDone.has(game.id)) {
+      confettiDone.add(game.id);
+      sc.confetti(game.players.map((p, i) => cssColor(host, P_COLORS[i])));
+    }
+    sc.spin(true);
+    return () => { sc.dispose(); host.__scene = null; };
+  }, [built, theme, on]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!on) return null;
+  return <div ref={hostRef} className={`gm-backdrop${game ? " win" : ""}`} aria-hidden="true" />;
+}
+
+/* What the flying card shows on its front: the kind of card, the stage and the case. */
+function flySpec(card) {
+  if (card.kind === "question") {
+    const s = STAGE_STYLE[card.stage];
+    return { kind: "question", label: card.q.type === "number" ? "Guess the number" : "Dilemma", title: card.q.title, stage: s.name, stageHex: s.hex, stageIcon: s.icon };
+  }
+  const s = STAGE_STYLE[card.ev.stage];
+  return { kind: card.kind, label: card.kind === "shock" ? "Shock!" : "Boost", title: card.ev.title, stage: s?.name, stageHex: s?.hex };
+}
+
+function Board3D({ game, disp, names, rolling, onSettled, drawing, onDrawn, onFail, children }) {
+  const hostRef = useRef(null);
+  const hudRef = useRef(null);
+  const sceneRef = useRef(null);
+  const theme = useSceneTheme(hostRef);
+  const [moved, setMoved] = useState(false);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    let sc;
+    try {
+      sc = new GameScene(host, {
+        palette: readPalette(host),
+        players: scenePlayers(host, game.players),
+        reduced: reducedMotion(),
+        onView: setMoved,
+        onLost: () => { glOk = false; onFail(); },
+        onAnchor: (x, y) => { const el = hudRef.current; if (el) { el.style.left = `${x}%`; el.style.top = `${y}%`; } },
+      });
+    } catch {
+      onFail();
+      return undefined;
+    }
+    sceneRef.current = sc;
+    host.__scene = sc; // for tests: frames drawn, dieFace(), hops, renderer.info
+    return () => { sc.dispose(); sceneRef.current = null; host.__scene = null; };
+  }, [theme]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The engine applies a landing (a boost's link, a shock) the moment the die is rolled. The docks
+  // wait until the piece has landed: while a roll is still to be shown, they get no update.
+  const mv = game.move;
+  const settledN = useRef(mv?.n ?? 0);
+  const reduced = useMemo(reducedMotion, []);
+  const pending = !reduced && (mv?.n ?? 0) !== settledN.current;
+  const linksKey = game.players.map((p) => `${p.links.map(Number).join("")}${p.shields.map(Number).join("")}`).join("|");
+  useEffect(() => {
+    sceneRef.current?.sync({ positions: disp, turn: game.turn, die: game.die, players: pending ? null : game.players });
+  }, [disp, game.turn, theme, linksKey, pending]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // a new roll: the scene plays it and reports back when the piece has landed. If the scene was
+  // just rebuilt (theme switch) mid-roll, skip straight to the end.
+  const played = useRef(null);
+  useEffect(() => {
+    if (!rolling || !mv) return;
+    const sc = sceneRef.current;
+    const done = () => { settledN.current = mv.n; onSettled(); };
+    if (!sc || played.current === mv.n) { done(); return; }
+    played.current = mv.n;
+    sc.playMove(mv, () => { landFx(sc, game, mv); done(); });
+  }, [rolling, mv?.n, theme]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // a drawn card: the scene flies it out of its pile, then the dialog takes over (see Play).
+  // Once the dialog is up (drawing is false again), the flying card is removed.
+  const drawnN = useRef(null);
+  useEffect(() => {
+    const sc = sceneRef.current;
+    if (!drawing) { sc?.clearCard(); return; }
+    if (!sc || !game.card || drawnN.current === mv?.n) { onDrawn(null); return; }
+    drawnN.current = mv?.n;
+    sc.drawCard(flySpec(game.card), onDrawn);
+  }, [drawing, theme]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const where = game.players.map((p, j) => `${names[j]} on space ${disp[j] + 1}, ${spaceLabel(BOARD[disp[j]])}`).join("; ");
+  return (
+    <div className="gm-board3d">
+      <div ref={hostRef} className="gm-gl-host" role="img" aria-label={`Game board, 3D view. ${where}.`} />
+      <div ref={hudRef} className="gm-centre gm-hud3">{children}</div>
+      {moved && <button type="button" className="gm-btn gm-reset" onClick={() => sceneRef.current?.resetView()}>Reset view</button>}
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------------ cards */
+
+/* The 3 rating chips under an option: tone is metric-aware (low risk = good) and always
+   shown with its text, never colour alone. */
+function Chips({ chips }) {
+  if (!chips?.length) return null;
+  return (
+    <span className="gm-chips">
+      {chips.map((ch) => {
+        const col = toneColor(metricTone(ch.label, ch.value));
+        return (
+          <span key={ch.label} className="gm-chip" style={{ background: col.bg }}>
+            <span className="gm-chip-l">{ch.label}</span> <span style={{ color: col.fg }}>{ch.value}</span>
+          </span>
+        );
+      })}
+    </span>
+  );
+}
 
 function Options({ q, tried = [], pick = null, revealed, onPick }) {
   return (
-    <div className="gm-opts">
+    <div className={`gm-opts${q.type === "number" ? " num" : ""}`} role="group" aria-label="Choices">
       {q.options.map((o, i) => {
         const wrong = tried.includes(i) || (revealed && pick === i && i !== q.best);
         const cls = revealed && i === q.best ? "best" : wrong ? "wrong" : "";
         return (
           <button key={o.no} type="button" className={`gm-opt ${cls}`} disabled={revealed || tried.includes(i)} onClick={() => onPick(i)}>
             <kbd aria-hidden="true">{i + 1}</kbd>
-            <span className="gm-opt-t">{o.text}</span>
+            <span className="gm-opt-body">
+              <span className="gm-opt-t">{o.text}</span>
+              {o.action && <span className="gm-opt-a">{o.action}</span>}
+              <Chips chips={o.chips} />
+              {revealed && o.from && <span className="gm-opt-a">That&rsquo;s {o.from}</span>}
+            </span>
             {wrong && <span className="gm-mark" aria-label="wrong">✗</span>}
-            {revealed && <span className="gm-sc" title="Overall score out of 5">{o.score.toFixed(1)}</span>}
+            {revealed && o.score != null && <span className="gm-sc" title="Overall score out of 5">{o.score.toFixed(1)}</span>}
           </button>
         );
       })}
@@ -409,8 +697,106 @@ function Options({ q, tried = [], pick = null, revealed, onPick }) {
   );
 }
 
+/* What happened, why, and what is at stake, from the workbook (see briefing() in deck.js).
+   Older saved games have no brief: fall back to the one-line story. */
+function Brief({ q, compact = false }) {
+  const b = q.brief;
+  if (!b) return q.text ? <p className="gm-story">{q.text}</p> : null;
+  const stakes = b.stakes || b.headline;
+  return (
+    <div className="gm-brief">
+      {b.situation && <p className="gm-sit">{b.situation}</p>}
+      {!compact && (b.why || stakes) && (
+        <dl className="gm-facts">
+          {b.why && <div><dt>Why it happened</dt><dd>{b.why}</dd></div>}
+          {stakes && (
+            <div>
+              <dt>What&rsquo;s at stake</dt>
+              <dd>
+                {b.headline && <b className="gm-hl">{b.headline.v} <span>{b.headline.l}</span></b>}
+                {b.stakes}
+              </dd>
+            </div>
+          )}
+        </dl>
+      )}
+    </div>
+  );
+}
+
+const PARTS = [["cost", "Cost"], ["resilience", "Resilience"], ["feasibility", "Feasibility"], ["speed", "Speed"], ["sustainability", "Sustainability"]];
+
+/* After the answer: why the best move wins ("Best when" from the sheet) and how its 0–5 scores
+   compare with the move(s) picked instead. */
+function Why({ q, picks = [], table = true }) {
+  const best = q.options[q.best];
+  const others = [...new Set(picks)].filter((i) => i !== q.best && q.options[i]).map((i) => q.options[i]).slice(0, 2);
+  const cols = [best, ...others];
+  const rows = table ? PARTS.filter(([k]) => cols.some((o) => o.parts?.[k] != null)) : [];
+  const after = q.brief?.after;
+  return (
+    <div className="gm-why">
+      <p><span className="kicker">Why it wins</span><b>{best.text}</b>{best.bestWhen ? <> &mdash; best when: {best.bestWhen}</> : null}</p>
+      {others.map((o) => (
+        <p key={o.no} className="gm-why-pk"><span className="kicker">The other pick</span><b>{o.text}</b>{o.bestWhen ? <> &mdash; best when: {o.bestWhen}</> : null}</p>
+      ))}
+      {rows.length > 0 && (
+        <table className="gm-parts">
+          <caption>Scores out of 5</caption>
+          <thead>
+            <tr>
+              <td />
+              {cols.map((o, k) => <th key={o.no} scope="col"><i className={k ? "pk" : "bs"} aria-hidden="true" />{k ? (others.length > 1 ? (k === 1 ? "1st pick" : "2nd pick") : "Picked") : "Best"}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(([key, label]) => (
+              <tr key={key}>
+                <th scope="row">{label}</th>
+                {cols.map((o, k) => {
+                  const v = o.parts?.[key];
+                  return (
+                    <td key={o.no}>
+                      {v != null ? (
+                        <div className="gm-cell"><span className="gm-track"><span className={`gm-bar ${k ? "pk" : "bs"}`} style={{ width: `${(v / 5) * 100}%` }} /></span><span className="gm-v">{v}</span></div>
+                      ) : "—"}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {after && (after.text || after.headline) && (
+        <p className="gm-after"><span className="kicker">What happened next</span>
+          {after.headline && <b className="gm-hl">{after.headline.v} <span>{after.headline.l}</span></b>}{after.text}</p>
+      )}
+    </div>
+  );
+}
+
+/* "Guess the number": the case and a tile label with a blank. The story sentence and the full
+   tile only appear after the answer, since the story often states the number. */
+function NumberPrompt({ q, revealed }) {
+  return (
+    <p className="gm-blank">
+      <span className={`gm-gap${revealed ? " on" : ""}`}>{revealed ? q.tile.v : <span aria-label="blank">?</span>}</span> {q.label}
+    </p>
+  );
+}
+function NumberWhy({ q }) {
+  return (
+    <div className="gm-why">
+      <p><span className="kicker">The real figure</span>
+        <b className="gm-hl">{q.tile.v} <span>{q.tile.l}</span></b>{q.text}</p>
+    </div>
+  );
+}
+
 function QuestionCard({ game, card, names, dispatch }) {
   const { q } = card;
+  const num = q.type === "number";
   const stage = STAGE_STYLE[card.stage].name;
   const revealed = !!card.result;
   const best = q.options[q.best];
@@ -418,7 +804,8 @@ function QuestionCard({ game, card, names, dispatch }) {
   if (card.result) {
     const who = names[card.result.who];
     result = !card.result.ok
-      ? <>Nobody got it this time. The best move scored <b>{best.score.toFixed(1)}</b> out of 5.</>
+      ? (num ? <>Nobody got it this time. The real figure is <b>{best.text}</b>.</>
+        : <>Nobody got it this time. The best move scored <b>{best.score.toFixed(1)}</b> out of 5.</>)
       : card.result.got === "link" ? <><b>{who}</b> wins the {stage} link!</>
       : card.result.got === "shield" ? <><b>{who}</b> already had it, so the {stage} link gets a shield.</>
       : <><b>{who}</b> is right! Their {stage} link is already shielded.</>;
@@ -427,21 +814,23 @@ function QuestionCard({ game, card, names, dispatch }) {
     <>
       <div className="gm-card-top">
         <StageChip s={card.stage}>Win the {stage} link</StageChip>
-        <span className="kicker">Dilemma · {q.industry}</span>
+        <span className="kicker">{num ? "Guess the number" : q.brief?.role || "Dilemma"} · {q.industry}</span>
       </div>
       <h2 id="gm-card-title">{q.title}</h2>
-      {q.text && <p className="gm-story">{q.text}</p>}
+      {num ? <NumberPrompt q={q} revealed={revealed} /> : <Brief q={q} />}
       {!revealed && (
         card.steal
-          ? <p className="gm-ask steal"><b>{names[card.owner]}</b> missed! <b>{names[card.answering]}</b>, steal it: pick from the moves left.</p>
-          : <p className="gm-ask"><b>{names[card.answering]}</b>, which move scored best?</p>
+          ? <p className="gm-ask steal"><b>{names[card.owner]}</b> missed! <b>{names[card.answering]}</b>, steal it: pick from the {num ? "numbers" : "moves"} left.</p>
+          : num
+            ? <p className="gm-ask"><b>{names[card.answering]}</b>, which number fills the blank? <span className="gm-ask-s">The other two come from other cases.</span></p>
+            : <p className="gm-ask"><b>{names[card.answering]}</b>, which move scored best? <span className="gm-ask-s">Use the ratings to decide.</span></p>
       )}
       <Options q={q} tried={card.tried} pick={null} revealed={revealed} onPick={(i) => dispatch({ type: "answer", pick: i })} />
       {revealed && (
-        <div className={`gm-result ${card.result.ok ? "ok" : "no"}`} role="status">
-          <p>{result}</p>
-          {best.action && <p className="gm-did"><span className="kicker">The best move in practice</span> {best.action}</p>}
-        </div>
+        <>
+          <p className={`gm-result ${card.result.ok ? "ok" : "no"}`} role="status"><span>{result}</span></p>
+          {num ? <NumberWhy q={q} /> : <Why q={q} picks={card.tried} />}
+        </>
       )}
       {revealed && <button type="button" className="gm-btn primary" onClick={() => dispatch({ type: "next" })}>{game.winners ? "See who won →" : "Continue"}</button>}
     </>
@@ -487,9 +876,11 @@ function EventCard({ game, card, names, dispatch }) {
         <div className="gm-rescue">
           <p className="gm-ask"><b>Save it, {names[r.who]}!</b>{" "}
             {r.own ? `Pick the response to ${ev.title} that scored best and your link holds.` : `Answer this ${stage} dilemma to keep your link.`}</p>
-          {!r.own && <p className="gm-story"><b>{r.q.title}.</b> {r.q.text}</p>}
+          {!r.own && <p className="gm-rq"><b>{r.q.title}</b> <span className="kicker">{r.q.industry}</span></p>}
+          {!r.own && <Brief q={r.q} compact />}
           <Options q={r.q} pick={r.pick} revealed={r.ok != null} onPick={(i) => dispatch({ type: "answer", pick: i })} />
           {r.ok != null && <p className={`gm-result ${r.ok ? "ok" : "no"}`} role="status">{r.ok ? "Saved! The link holds." : `Broken! ${names[r.who]} loses the ${stage} link.`}</p>}
+          {r.ok != null && <Why q={r.q} picks={r.ok ? [] : [r.pick]} table={false} />}
         </div>
       )}
       {!waiting && (
@@ -504,8 +895,10 @@ function EventCard({ game, card, names, dispatch }) {
 /* ------------------------------------------------------------------ debrief */
 
 const KIND_LABEL = { question: "Dilemma", steal: "Dilemma", rescue: "Save it", shock: "Shock", boost: "Boost" };
+const kindLabel = (l) => (l.type === "number" ? "Number" : KIND_LABEL[l.kind]);
 
 function Debrief({ game, caseHref, homeHref, onAgain, onSetup }) {
+  const headRef = useLandingFocus();
   const names = game.players.map((p) => p.name);
   const w = game.winners || [];
   const ranked = standings(game);
@@ -519,14 +912,15 @@ function Debrief({ game, caseHref, homeHref, onAgain, onSetup }) {
     if (!l.caseId) return;
     if (!byId.has(l.caseId)) { const s = { id: l.caseId, kinds: new Set(), ok: 0, no: 0 }; byId.set(l.caseId, s); stories.push(s); }
     const s = byId.get(l.caseId);
-    s.kinds.add(KIND_LABEL[l.kind]);
+    s.kinds.add(kindLabel(l));
     if (l.kind !== "shock" && l.kind !== "boost") l.ok ? s.ok++ : s.no++;
   });
   return (
     <div className="gm-over">
+      <Backdrop players={game.players} game={game} />
       <section className="gm-hero hud win">
         <span className="gm-trophy"><Icon name="award" size={38} /></span>
-        <h1>{title}</h1>
+        <h1 ref={headRef} tabIndex={-1}>{title}</h1>
         <ol className="gm-ranks">
           {ranked.map((p, k) => (
             <li key={p.i} style={{ "--pc": P_COLORS[p.i] }}>
@@ -572,6 +966,7 @@ function Debrief({ game, caseHref, homeHref, onAgain, onSetup }) {
 
 const GAME_CSS = `
 .gm{color:var(--ink);}
+.gm h1[tabindex="-1"]:focus{outline:none;} /* a landing point for focus, not a control */
 .gm h1,.gm h2{font-family:var(--font-display);margin:0;}
 .gm-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font:inherit;font-size:14px;font-weight:700;color:var(--ink);background:var(--surface);border:1.5px solid var(--hairline-strong);border-radius:var(--r-pill);padding:9px 18px;cursor:pointer;text-decoration:none;transition:border-color var(--t-fast),box-shadow var(--t-fast),transform var(--t-fast);}
 .gm-btn:hover:not(:disabled){border-color:var(--signal);box-shadow:0 0 18px -6px var(--glow);}
@@ -586,7 +981,7 @@ const GAME_CSS = `
 
 /* chain of 4 links */
 .gm-chain{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;list-style:none;margin:0;padding:0;}
-.gm-chain li{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 2px 6px;border:1.5px dashed var(--hairline-strong);border-radius:var(--r-sm);color:var(--faint);font-size:11px;font-weight:700;min-width:0;}
+.gm-chain li{position:relative;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 2px 6px;border:1.5px dashed var(--hairline-strong);border-radius:var(--r-sm);color:var(--muted);font-size:11px;font-weight:700;min-width:0;}
 .gm-chain li.on{border-style:solid;border-color:var(--st);background:color-mix(in srgb,var(--st) 18%,transparent);color:var(--ink);animation:gm-pop .45s var(--ease);}
 .gm-chain li.on svg{color:var(--st);}
 .gm-chain li.on+li.on::before{content:"";position:absolute;left:-10px;top:50%;width:10px;height:3px;margin-top:-1.5px;border-radius:2px;background:var(--ink);}
@@ -599,6 +994,13 @@ const GAME_CSS = `
 
 /* setup + debrief */
 .gm-setup,.gm-over{max-width:900px;margin:0 auto;padding:28px 24px 64px;display:flex;flex-direction:column;gap:18px;}
+/* setup and debrief stand over a live 3D board (Backdrop): a fixed, non-interactive scene behind
+   the panels, faded so the panels stay the thing you read */
+.gm-setup,.gm-over{position:relative;z-index:1;}
+.gm-backdrop{position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.55;}
+.gm-backdrop.win{opacity:.7;}
+[data-theme="classic"] .gm-backdrop{opacity:.5;}
+[data-theme="classic"] .gm-backdrop.win{opacity:.75;}
 .gm-hero{background:radial-gradient(80% 120% at 0 0,var(--signal-tint),transparent 60%),var(--surface);border:1px solid var(--hairline-strong);border-radius:var(--r-lg);padding:26px 28px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow-chunky);}
 .gm-hero h1{font-size:clamp(32px,5vw,52px);letter-spacing:-0.01em;line-height:1.05;}
 .gm-goal{font-size:17px;line-height:1.5;margin:0 0 6px;max-width:620px;}
@@ -636,6 +1038,37 @@ const GAME_CSS = `
 .gm-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:14px;}
 .gm-head h1{font-size:24px;}
 .gm-head h1 span{font-size:15px;color:var(--muted);font-weight:500;}
+.gm-head-r{display:flex;align-items:center;gap:10px;}
+.gm-seg.sm button{font-size:13px;padding:4px 13px;}
+/* 3D board: canvas fills the box, the turn panel floats over the centre plate */
+.gm-board3d{position:relative;flex:0 1 auto;width:min(100%,900px,calc((100vh - 160px) * 1.3));aspect-ratio:1.3;min-width:300px;}
+/* 3D: the docks show progress on the board, so the side panel is a compact list (kept for
+   screen readers and for exact names) */
+.gm-side.compact{flex-basis:236px;gap:8px;}
+.gm-side.compact .gm-pl{padding:9px 10px;gap:7px;}
+.gm-side.compact .gm-chain.sm{width:100%;}
+.gm-gl-host{position:absolute;inset:0;}
+.gm-gl{display:block;width:100%;height:100%;cursor:grab;outline:none;}
+.gm-gl:active{cursor:grabbing;}
+.gm-centre.gm-hud3{position:absolute;left:50%;top:60%;transform:translate(-50%,-50%);width:min(250px,40%);gap:7px;padding:10px 12px;background:color-mix(in srgb,var(--surface) 92%,transparent);border:1px solid var(--hairline-strong);box-shadow:var(--shadow-float);}
+.gm-hud3 .gm-goal-s{display:none;}
+.gm-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;}
+.gm-reset{position:absolute;right:8px;bottom:8px;font-size:12.5px;padding:6px 13px;}
+/* the card that flies out of its pile (CSS3D, see three/cards.js): front and back faces */
+.gm-css3d{position:absolute;inset:0;pointer-events:none;z-index:3;}
+.gm-fly{--fly:var(--st,var(--signal));transform-style:preserve-3d;}
+.gm-fly.k-shock{--fly:var(--disruption);}
+.gm-fly.k-boost{--fly:var(--improvement);}
+.gm-fly-face{position:absolute;inset:0;box-sizing:border-box;backface-visibility:hidden;-webkit-backface-visibility:hidden;border-radius:18px;border:3px solid var(--fly);background:var(--surface);box-shadow:var(--shadow-float);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px 20px 34px;text-align:center;color:var(--ink);}
+.gm-fly-face p{margin:0;}
+.gm-fly-back{transform:rotateY(180deg);background:repeating-linear-gradient(135deg,var(--surface-2) 0 10px,var(--surface) 10px 20px);}
+.gm-fly-kind{font-family:var(--font-mono);font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--navy);background:var(--fly);border-radius:var(--r-pill);padding:4px 12px;}
+.gm-fly-ic{width:84px;height:84px;border-radius:50%;display:grid;place-items:center;color:var(--fly);background:color-mix(in srgb,var(--fly) 16%,transparent);border:2px solid var(--fly);}
+.gm-fly-ic svg{width:46px;height:46px;}
+.gm-fly-stage{font-family:var(--font-mono);font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);}
+.gm-fly-title{font-family:var(--font-display);font-size:24px;font-weight:700;line-height:1.15;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;}
+.gm-fly-brand{position:absolute;bottom:12px;left:0;right:0;font-family:var(--font-mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);}
+.gm-card.flown{animation:none;}
 .gm-layout{display:flex;gap:22px;align-items:flex-start;justify-content:center;}
 .gm-board{flex:0 1 auto;width:min(100%,calc(100vh - 190px),720px);min-width:300px;aspect-ratio:1;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:repeat(6,minmax(0,1fr));gap:6px;}
 .gm-sp{position:relative;min-width:0;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border-radius:var(--r-sm);background:var(--surface);border:1.5px solid var(--hairline-strong);color:var(--ink);transition:box-shadow var(--t-med);}
@@ -662,7 +1095,7 @@ const GAME_CSS = `
 @keyframes gm-roll{0%{transform:rotate(0) translateY(0);}25%{transform:rotate(12deg) translateY(-6px);}50%{transform:rotate(0) translateY(0);}75%{transform:rotate(-12deg) translateY(-4px);}100%{transform:rotate(0);}}
 .gm-btn.roll{font-size:16px;padding:12px 26px;}
 .gm-note{margin:0;min-height:1.4em;font-size:13.5px;color:var(--muted);max-width:300px;}
-.gm-goal-s{margin:0;font-family:var(--font-mono);font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--faint);}
+.gm-goal-s{margin:0;font-family:var(--font-mono);font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);}
 .gm-goal-s b{color:var(--muted);}
 .gm-side{flex:0 0 300px;display:flex;flex-direction:column;gap:10px;}
 .gm-pl{background:var(--surface);border:1px solid var(--hairline-strong);border-radius:var(--r-md);padding:12px;display:flex;flex-direction:column;gap:10px;transition:border-color var(--t-med),box-shadow var(--t-med);}
@@ -676,7 +1109,7 @@ const GAME_CSS = `
 
 /* card dialog */
 .gm-veil{position:fixed;inset:0;z-index:60;background:rgba(4,7,15,.62);display:flex;align-items:center;justify-content:center;padding:16px;}
-.gm-card{width:min(600px,100%);max-height:calc(100vh - 32px);overflow:auto;background:var(--surface);border:1.5px solid var(--hairline-strong);border-radius:var(--r-lg);box-shadow:var(--shadow-float);padding:22px 24px;display:flex;flex-direction:column;gap:12px;animation:gm-flip .4s var(--ease);}
+.gm-card{width:min(680px,100%);max-height:calc(100vh - 32px);overflow:auto;background:var(--surface);border:1.5px solid var(--hairline-strong);border-radius:var(--r-lg);box-shadow:var(--shadow-float);padding:22px 24px;display:flex;flex-direction:column;gap:12px;animation:gm-flip .4s var(--ease);}
 .gm-card.k-question{border-top:5px solid var(--st);}
 .gm-card.k-shock{border-color:var(--disruption);box-shadow:0 0 0 1px var(--disruption),0 0 60px -20px var(--disruption),var(--shadow-float);}
 .gm-card.k-boost{border-color:var(--improvement);box-shadow:0 0 0 1px var(--improvement),0 0 60px -20px var(--improvement),var(--shadow-float);}
@@ -700,7 +1133,8 @@ const GAME_CSS = `
 .gm-opt-t{flex:1;min-width:0;}
 .gm-opt.best{border-color:var(--improvement);background:var(--improvement-tint);}
 .gm-opt.wrong{border-color:var(--disruption);background:var(--disruption-tint);color:var(--muted);}
-.gm-opt:disabled:not(.best):not(.wrong){opacity:.6;}
+/* unpicked options recede by frame, not opacity, so their ratings stay readable (AA) */
+.gm-opt:disabled:not(.best):not(.wrong){background:transparent;border-color:var(--hairline);}
 .gm-mark{color:var(--disruption-ink);font-weight:700;}
 .gm-sc{font-family:var(--font-mono);font-weight:700;font-size:14px;}
 .gm-opt.best .gm-sc{color:var(--improvement-ink);}
@@ -708,8 +1142,48 @@ const GAME_CSS = `
 .gm-result p{margin:0;}
 .gm-result.ok{background:var(--improvement-tint);}
 .gm-result.no{background:var(--surface-2);}
-.gm-did{font-size:14px;color:var(--muted);}
-.gm-did .kicker{display:block;margin-bottom:2px;}
+.gm-brief{display:flex;flex-direction:column;gap:8px;}
+.gm-sit{margin:0;font-size:15.5px;line-height:1.55;color:var(--ink);}
+.gm-facts{margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;}
+.gm-facts div{background:var(--surface-2);border:1px solid var(--hairline);border-radius:var(--r-md);padding:8px 11px;}
+.gm-facts dt{font-family:var(--font-mono);font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:3px;}
+.gm-facts dd{margin:0;font-size:13.5px;line-height:1.5;color:var(--muted);}
+.gm-hl{display:block;font-family:var(--font-display);font-size:19px;line-height:1.2;color:var(--ink);margin-bottom:2px;}
+.gm-hl span{font-family:var(--font-body);font-size:12.5px;font-weight:400;color:var(--muted);}
+.gm-ask-s{color:var(--muted);font-size:13.5px;}
+.gm-opt{align-items:flex-start;}
+.gm-opt kbd{margin-top:1px;}
+.gm-opt-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;}
+.gm-opt-t{font-weight:700;}
+.gm-opt-a{font-size:13.5px;line-height:1.4;color:var(--muted);}
+.gm-chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:2px;}
+.gm-chip{font-size:12px;line-height:1.4;border-radius:var(--r-pill);padding:2px 9px;color:var(--ink);}
+.gm-chip-l{font-family:var(--font-mono);font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);}
+.gm-opt.wrong .gm-opt-t{text-decoration:line-through;text-decoration-thickness:1.5px;}
+.gm-why{display:flex;flex-direction:column;gap:9px;background:var(--surface-2);border:1px solid var(--hairline);border-radius:var(--r-md);padding:12px 14px;}
+.gm-why p{margin:0;font-size:14px;line-height:1.5;color:var(--muted);}
+.gm-why p b{color:var(--ink);}
+.gm-why .kicker{display:block;margin-bottom:2px;}
+.gm-parts{width:100%;border-collapse:collapse;font-size:12.5px;table-layout:fixed;}
+.gm-parts tr>:first-child{width:104px;}
+.gm-parts caption{text-align:left;font-family:var(--font-mono);font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding-bottom:4px;}
+.gm-parts th{text-align:left;font-weight:700;color:var(--muted);padding:3px 8px 3px 0;white-space:nowrap;}
+.gm-parts thead th{font-family:var(--font-mono);font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;}
+.gm-parts thead i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:0;}
+.gm-parts td{padding:3px 10px 3px 0;}
+.gm-cell{display:flex;align-items:center;gap:7px;}
+.gm-track{flex:1;height:8px;border-radius:4px;background:var(--hairline);overflow:hidden;}
+.gm-bar{display:block;height:100%;border-radius:4px;}
+.gm-parts .bs{background:var(--improvement);}
+.gm-parts .pk{background:var(--strain);}
+.gm-v{font-family:var(--font-mono);font-weight:700;color:var(--ink);min-width:12px;}
+.gm-after .gm-hl{margin:2px 0;}
+.gm-rq{margin:0;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;}
+.gm-blank{margin:0;font-size:17px;line-height:1.5;color:var(--ink);}
+.gm-gap{display:inline-flex;align-items:center;justify-content:center;min-width:88px;padding:2px 12px;margin-right:4px;border-bottom:3px solid var(--st);background:color-mix(in srgb,var(--st) 14%,transparent);border-radius:var(--r-sm) var(--r-sm) 0 0;font-family:var(--font-display);font-size:22px;font-weight:700;color:var(--ink);}
+.gm-gap.on{border-color:var(--improvement);background:var(--improvement-tint);}
+.gm-opts.num .gm-opt-t{font-family:var(--font-display);font-size:20px;}
+.gm-tag.t-Number{background:var(--info-tint);color:var(--info-ink);}
 .gm-outs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:14px;}
 .gm-outs li{display:flex;align-items:center;gap:8px;}
 .gm-outs .o-hit,.gm-outs .o-lost{color:var(--disruption-ink);}
@@ -753,6 +1227,7 @@ const GAME_CSS = `
 @media (max-width:980px){
   .gm-layout{flex-direction:column;align-items:center;}
   .gm-board{width:min(100%,640px);}
+  .gm-board3d{width:min(100%,720px);}
   .gm-side{flex:none;width:min(100%,640px);display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));}
   .gm-feed{grid-column:1/-1;}
 }
@@ -761,6 +1236,16 @@ const GAME_CSS = `
   .gm-play{padding:12px 10px 32px;}
   .gm-rules,.gm-sources{grid-template-columns:1fr;}
   .gm-board{min-width:0;gap:3px;}
+  /* phone: square canvas, the turn panel moves under it instead of covering the small board */
+  .gm-board3d{min-width:0;aspect-ratio:auto;display:flex;flex-direction:column;gap:8px;}
+  .gm-gl-host{position:relative;inset:auto;width:100%;aspect-ratio:1;}
+  .gm-centre.gm-hud3{position:static;transform:none;width:100%;flex-direction:row;flex-wrap:wrap;justify-content:center;padding:10px;}
+  .gm-hud3 .gm-turn,.gm-hud3 .gm-note{flex-basis:100%;justify-content:center;max-width:none;}
+  .gm-reset{bottom:auto;top:8px;}
+  .gm-head{flex-wrap:wrap;align-items:center;}
+  .gm-head h1{white-space:nowrap;}
+  .gm-head-r{gap:6px;}
+  .gm-head-r .gm-btn{font-size:13px;padding:7px 12px;}
   .gm-sp>svg{width:16px;height:16px;}
   .gm-sp-l{display:none;}
   .gm-centre{gap:6px;padding:6px;}

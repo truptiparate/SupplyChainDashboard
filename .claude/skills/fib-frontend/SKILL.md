@@ -114,10 +114,33 @@ Reuse before you write: a new list of cases uses `CaseCard`; a new filter goes i
 8. **Game content is derived, never hand-written per case.** Chain Reaction's questions, shocks
    and boosts come from the case data (`deck.js`), its stages from `flow.js`. When a chosen group is
    too thin, `buildDeck` tops up from the library; a case with no scored decisions still works as a
-   shock. Keep rules in the pure `engine.js` so they can be simulated in node — rerun the balance
+   shock. Only ask a dilemma when its answer is defensible (`answerKey`: the top score must not
+   contradict the option's own notes, distractors ≥ 0.3 behind) — the workbook has misaligned score
+   rows, and a wrong "right answer" teaches the wrong lesson. Cards must give enough to reason with
+   (briefing, Action, rating chips) and explain the answer on reveal; rating colours come from
+   `src/lib/tone.js`, always next to their text. "Guess the number" choices must look alike but
+   never be confusable (same unit and currency, ≥ 1.25× apart). When the saved state's shape
+   changes, bump `SAVE_VERSION` in `engine.js`. Keep rules in the pure `engine.js` so they can be simulated in node — rerun the balance
    simulation (thousands of random games: every game ends, median ~8–11 rounds) after rule changes.
    The 4 stage colours are data (`STAGE_STYLE`), validated on both surfaces; always pair them with
    the stage icon and name.
+9. **The 3D board has a performance budget** (measured 2026-12-11 on the dev laptop, 4 players,
+   both themes). Keep to it, and re-measure after any change under `src/game/three/`:
+   - **0 frames while idle.** The scene renders on demand; only tweens, the ~2 s turn bob and the
+     backdrop's spin request frames.
+   - **DPR is capped at 2.** Use blob textures, never shadow maps.
+   - **Rolls run at the display rate.** Measured: median 136 fps, worst 92, over 62 rolls.
+   - **The setup and debrief backdrop runs at ~30 fps.**
+   - **Memory stays flat across games.** `renderer.info.memory` is 84–85 geometries and 32
+     textures at every game start; the peak during effects is ~92 and 34, which are freed again.
+     The JS heap stays at ~40 MB over 3 games.
+   - **One `canvas.gm-gl` at a time.**
+   - **The bundle is ~420 kB gzipped** (three ≈ 145 kB of it).
+
+   Anything a scene creates (geometry, material, texture, DOM) is freed by the code that made it.
+   **WebGL can disappear at any time**, so every scene takes `onLost`: a `webglcontextlost` event
+   switches that session to the 2D board (Board3D) or hides the backdrop, with no error and no saved
+   preference, so the next visit tries 3D again.
 
 ## 4. Accessibility baseline
 
@@ -125,10 +148,24 @@ Visible focus ring (signal yellow, 3px) on every interactive element; text and c
 contrast; every animation disabled under `prefers-reduced-motion`; modal closes with Esc and
 returns via Back; icons that carry meaning get `aria-label`, decorative ones `aria-hidden`.
 
+Lessons from the game, which apply everywhere:
+- **Never dim readable content with `opacity`.** The reveal used to fade unpicked options to 60%,
+  which pushed their rating chips below AA. Make them recede with a lighter frame or background
+  instead. Opacity is only for disabled controls.
+- **Text that carries meaning uses `--muted`, never `--faint`.** At 11px, `--faint` fails AA in
+  both themes. Keep `--faint` for decoration.
+- **When a screen replaces the one that held focus,** move focus to its heading
+  (`tabIndex={-1}`, see `useLandingFocus` in `GameView`). Otherwise keyboard and screen-reader
+  users are left on `<body>`.
+- **Every step of a flow puts focus on its next control.** In the game that is the Roll button,
+  or the first live button of the card.
+
 ## 5. Repo rules that affect UI work
 
 - No new runtime dependencies — `npm run build` produces a single self-contained
-  `dist/index.html` (vite-plugin-singlefile).
+  `dist/index.html` (vite-plugin-singlefile). The one approved exception is `three` (MIT, approved
+  2026-12-11), used only for the Chain Reaction board under `src/game/three/`; its official
+  addons (`three/addons/...`) are fine, other 3D libraries are not.
 - `dist/index.html` is tracked: after `npm run build`, restore it with
   `git checkout -- dist/index.html`.
 - Never stage, commit or push — the user does that. Never hand-edit `src/data/cases.json`

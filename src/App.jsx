@@ -15,6 +15,7 @@ import { useRoute, go, buildHash, withParams } from "./lib/route.js";
 import { readFilters, filterParams, applyFilters, hasFilters } from "./lib/filter.js";
 import { IMPACT } from "./data/impact.js";
 import { buildFlow, flowState, STATE_TXT } from "./data/flow.js";
+import { ratingTone, toneColor } from "./lib/tone.js";
 
 /* =====================================================================
    Future Industry in a Box — Case Library
@@ -47,25 +48,7 @@ function flatDecisions(c) {
     (b.decisions || []).map((d) => ({ group: blockTitle(b.source), data: d }))
   );
 }
-/* ---------------- Rating tone (unchanged logic) ---------------- */
-function ratingTone(raw) {
-  if (raw == null) return null;
-  const v = String(raw).toLowerCase();
-  if (v.includes("n/a") || v === "neutral" || v === "medium" || v.includes("med")) return "neutral";
-  if (v.includes("very high") || v.includes("very poor") || v.includes("collapsed") || v.includes("very low")) return "bad";
-  if (v.includes("high") && !v.includes("quality")) return "warn";
-  if (v.includes("low") || v.includes("reduced") || v.includes("improved") || v.includes("protected") || v.includes("fast") || v.includes("structurally")) return "good";
-  if (v.includes("slow") || v.includes("long") || v.includes("poor")) return "bad";
-  return null;
-}
-function toneColor(tone) {
-  switch (tone) {
-    case "good": return { fg: "var(--improvement-ink)", bg: "var(--improvement-tint)" };
-    case "bad": return { fg: "var(--disruption-ink)", bg: "var(--disruption-tint)" };
-    case "warn": return { fg: "var(--strain-ink)", bg: "var(--strain-tint)" };
-    default: return { fg: "var(--muted)", bg: "var(--surface-3)" };
-  }
-}
+/* Rating tone (ratingTone/toneColor) lives in src/lib/tone.js, shared with the game. */
 
 /* =====================================================================
    Comic artwork

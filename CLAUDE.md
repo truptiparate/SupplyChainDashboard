@@ -38,7 +38,17 @@ src/
   game/
     deck.js               <- game content derived from case data: dilemmas, shock + boost cards, stage colours
     engine.js             <- the game's rules as a pure reducer (seeded random, plain-JSON state)
+    three/
+      GameScene.js        <- the 3D board's WebGL scene: renderer, camera + limited orbit, render on demand, dispose
+      board.js            <- 3D meshes: slab (rim + dock tray), 20 tiles (icon textures), centre plate, turn ring
+      landmarks.js        <- one small landmark per tile type on the rim (mine, factory, crane, shop, pylon, beacon, tower)
+      docks.js            <- player docks on the tray: name, 4 stage sockets, chain links, connector bars, shield domes
+      cards.js            <- the Dilemma/Shock/Boost piles on the centre plate and the CSS3D card that flies out of them
+      fx.js               <- one-off effects: shock flash + camera shake, boost ripple + sparks, win confetti
+      pieces.js           <- the 4 low-poly mascots (ship, truck, plane, factory) built from primitives
+      dice.js             <- the 3D die: pip textures, targetQuat(value), faceUp() for tests
   lib/
+    tone.js               <- rating chip tones (ratingTone/toneColor + metric-aware metricTone), case page + game
     route.js              <- tiny hash router (useRoute/go/buildHash), no library
     filter.js             <- search/filter/sort shared by every view, read from the URL
     islandLayout.js       <- generated island positions/lanes for the map (hex rings around HQ)
@@ -246,7 +256,7 @@ scalability rules and the UI verification checklist are in the project skill
   first to hold all 4 links of a supply chain — Source, Make, Move, Sell (the same stages `flow.js`
   assigns). A 20-space ring: **case spaces** ask a case's dilemma (its trigger sentence + 3 of the
   scored company decisions; pick the best-scored to win that stage's link, a miss lets the next
-  player steal), **shock** cards are disruption cases that break that stage's link for everyone
+  player steal) or sometimes "guess the number", **shock** cards are disruption cases that break that stage's link for everyone
   (shields absorb it, otherwise a "Save it!" question), **boost** cards are improvement cases that
   give a link or shield, HQ shields a link. Most links after 12 rounds wins. A debrief lists every
   case met with links to its page. All content is derived from case data in `src/game/deck.js`
@@ -255,6 +265,103 @@ scalability rules and the UI verification checklist are in the project skill
   library when a stage or pile would be empty. State is kept in `sessionStorage.fibGame`, so a
   refresh or Back from a debrief case link resumes. A simulation of 1,000+ games (median 7–11
   rounds, every question case appears) was used to balance it — rerun one if the rules change.
+  **Fair answers:** a case is only used as a dilemma (or rescue) when its answer is defensible —
+  `answerKey()` in `deck.js` skips cases whose top-scored option is a mistake by its own notes
+  ("Best when: Never…", Risk "Very High"/"catastrophic", Quality "Collapsed") and requires every
+  distractor to score ≥ 0.3 (`GAP`) below the best. `scoreWarnings()` lists the skipped cases: as of
+  2026-12-11 FIB-007, 008, 018, 019, 020 and 021 have score rows that contradict their own notes
+  (likely misaligned in the workbook — fix the sheet, never `cases.json`), FIB-030 has no clear
+  winner, and FIB-023–027 / 032–041 have no scores for their first decision block. These cases
+  still appear as shock/boost cards. The case page's "Your call" does not use this check yet.
+  **Question cards** are built only from workbook fields (`briefing()` in `deck.js`): a role line,
+  the situation (trigger, or problem for improvements), "Why it happened" (root cause) and "What's
+  at stake" (effect + the `impact.js` headline); improvement outcomes are held back until the
+  reveal. Each option shows its Action and Cost/Risk/Lead-time chips (`metricTone()` in
+  `src/lib/tone.js`, where low cost/risk reads as good). The reveal shows every score, the best
+  option's "Best when", and a 0–5 breakdown of the best option against the pick(s).
+  **Guess the number:** about 30% of case spaces (`NUMBER_SHARE` in `engine.js`) ask a quick
+  number question instead, from the case's `impact.js` tiles ("Ever Given: ___ canal fully blocked",
+  the true value plus two values of the same kind from other cases; `makeNumberQuestion()` in
+  `deck.js`). Choices share a unit class (money in one currency, durations, counts, signed
+  percentages) and are at least 1.25× apart; tiles with no such partners, or no plain number
+  ("Hours", "10 staff"), are never asked. The story sentence is shown only after the answer, since it
+  often states the number. Rescues are always dilemmas. Number cases come only from the chosen cases
+  (never the top-up). The save format is `SAVE_VERSION` in `engine.js`: bump it whenever the state
+  shape changes, so old saved games are dropped instead of crashing.
+  **3D board:** the board is a three.js scene (`src/game/three/`, mounted by `Board3D` in
+  `GameView.jsx`): rounded tiles in stage colours with their icon and name drawn on canvas
+  textures, a centre plate, low-poly mascot pieces (ship, truck, plane, factory, `pieces.js`) in the
+  player colours with a mascot badge above (never colour alone), a ring under the active player.
+  **A roll is one 3D timeline** (`GameScene.playMove`): the die (`dice.js`) is thrown onto the plate
+  and tumbles into the engine's value (a tween into a target rotation, no physics — the engine
+  decides, the die only shows it), then the piece hops tile by tile, turning to face each tile,
+  then `onSettled` lets `GameView` open the card. The active piece bobs for ~2 s when its turn
+  starts, then the scene is idle again. Pieces shrink when they share a tile. Under
+  `prefers-reduced-motion` a roll lands at once. The 2D board keeps its own CSS die and hop timers.
+  **The world:** beside every tile, on the board's rim, stands a landmark for its kind (Source mine
+  and ore, Make factory, Move containers and crane, Sell shop, Shock warning pylon, Boost beacon, HQ
+  tower; `landmarks.js`), facing the centre; near-row ones are smaller so tiles stay readable.
+  **Player docks** (`docks.js`) sit on a tray along the near edge: each player's name and mascot,
+  then 4 sockets in the stage colours. A won link snaps in as a glowing chain link (neighbouring
+  links are joined by a bar), a shield is a translucent dome, a lost link shatters into shards, an
+  absorbed shield pops. Because the engine applies a landing the moment the die is rolled,
+  `Board3D` holds dock updates back until the piece has landed. In 3D the HTML side panel is a
+  compact list (names, n/4, turn, small chain), kept for screen readers and exact names. The
+  camera fits the whole slab by projecting its corners, so any aspect ratio works.
+  **Card draws:** three piles lie on the centre plate between the title and the turn panel
+  (Dilemma left of the die, Shock and Boost right; `cards.js`). When a landing draws a card, its
+  top card (an HTML element placed in 3D by three's `CSS3DRenderer`, faces built with
+  `textContent`) lifts off its pile, flips toward the camera showing the kind, stage and case, and
+  grows to ~2/3 of the board's height (`GameScene.drawCard`). Then the normal HTML dialog takes
+  over from the card's last screen rectangle (a FLIP animation in `Play`, class `flown`), so the
+  question stays crisp, focus-trapped and readable by screen readers; the flying card is removed
+  once the dialog is up (`clearCard`). The front/back face is picked in JS each frame
+  (`showFace`), since `backface-visibility` is unreliable for coplanar faces in that layer. It
+  plays once per move (`flewN` in `Play`): a refresh mid-card, reduced motion, the 2D board or a
+  theme switch mid-flight open the dialog directly. Rescue steps don't fly (the dialog is already
+  open).
+  **Effects and camera** (`fx.js`, started by `landFx()` in `GameView` once the piece has landed):
+  a shock flashes its stage's tiles and the hit players' dock sockets red and shakes the camera
+  (the shake is applied at render time only); a boost sends a teal ripple and sparks up from the
+  piece's tile and its dock. Each effect runs on the scene's tweens and frees what it made. The
+  camera turns up to 7° toward the active piece (`follow()`, at a new turn and during hops), unless
+  the player has moved the camera; the default view is fitted so the board still fits at ±7°.
+  **Setup and debrief** stand over a live board (`Backdrop` in `GameView`): a non-interactive scene
+  (`backdrop: true`) fixed behind the panels, closer than the game view so it reaches past them,
+  turning slowly at ~30 frames a second. Setup shows the chosen pieces on HQ (rebuilt 450 ms after
+  the players change); the debrief shows the final positions and chains, with confetti once per
+  game. It is skipped on the 2D board, on phones (≤ 640px, the panels cover it) and without WebGL.
+  A polite live region (`say` in `Play`) narrates each roll ("Team 1 rolled a 4 and moves to
+  space 5, Boost.") and every new log line. Under reduced motion there are no effects, no follow,
+  no spin and no confetti. `scene.fxRuns` counts effects for tests.
+  The turn panel (Roll button) is HTML floating over the plate's near edge
+  (positioned by projecting a 3D point; under the board on phones), and question cards stay HTML.
+  Colours come from the theme tokens and the scene is rebuilt when the theme changes. It renders
+  on demand only (0 frames when idle), caps DPR at 2, uses blob textures instead of shadow maps and
+  frees everything (incl. the WebGL context) on unmount. The camera orbits ±35° and zooms within
+  limits (one-finger swipes still scroll the page on touch screens); "Reset view" appears once it
+  has moved. A "3D | 2D" switch keeps the original CSS board (`localStorage.fibGame2D`), which is
+  also used when WebGL is unavailable.
+  **When WebGL fails:**
+  - If it fails to start, or the scene can't be created, the game uses the 2D board and hides the
+    switch.
+  - If the context is lost mid-game (`webglcontextlost` → `GameScene`'s `onLost`), that session
+    switches to 2D and the game goes on. The backdrop just disappears.
+  - Neither case saves a preference, so the next visit tries 3D again.
+
+  **Keyboard:**
+  - Every step puts focus on its next control: Roll, or the card's first live button.
+  - Setup and the debrief focus their heading (`useLandingFocus`).
+  - Enter rolls even when focus is on the page body.
+  - A full game can be played with Enter alone.
+
+  **Hardening results (M9, 2026-12-11):**
+  - Memory stayed flat over 3 four-player games: ~85 geometries / 32 textures at each start,
+    peaks of ~92 / 34 during effects.
+  - Rolls ran at a median of 136 fps.
+  - Text and chips pass WCAG AA in both themes. Unpicked options recede by their frame, not by
+    opacity.
+  - The performance budget is in the `fib-frontend` skill (rule 9).
 - **Case detail ("voyage page")**: hero card + sticky section nav over one
   scrollable page, full width (1180px content column, same as the prototype
   at https://claude.ai/artifact/VNqAaHhXPiTNPHyouYrQH1). Sections:
@@ -293,6 +400,9 @@ scalability rules and the UI verification checklist are in the project skill
   relational rebuild.
 - Data refresh: NOT live/automatic — re-run `npm run extract` manually
   whenever the user shares an updated Excel file or adds a comic folder.
+- Runtime dependencies: React and **three.js** only. `three` (MIT) was approved by the user on
+  2026-12-11 for the Chain Reaction board and is used only under `src/game/three/` (it adds
+  ~145 kB gzipped to the single-file build). Nothing else gets added without asking.
 - Tooling: real Vite + React dev environment (`npm run dev`/`build`), not a
   hand-rolled build step. `vite-plugin-singlefile` makes `npm run build`'s
   output a single self-contained `dist/index.html` (comic images excepted,
