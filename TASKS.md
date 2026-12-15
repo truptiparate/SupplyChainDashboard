@@ -39,13 +39,15 @@ Last updated: 2026-12-11
 | T25 | Lighter sea chart graphics | Removed 5 decorations (agreed with the user) that cost the most to draw: island drop shadows, drifting light ripples, map grid lines, sparkles, and pulsing surf rings. Work per frame roughly halved (zoom ~51-62 ms → ~25 ms, idle ~39-48 ms → ~18 ms in a test browser). | Sea chart | branch `claude/island-map` | 2026-12-11 |
 | T26 | "ChainQuest" name on the sea chart | Added the name under the compass (world view only; it fades out with the compass when an island is open). | Sea chart | branch `claude/island-map` | 2026-12-11 |
 | T27 | Help page | "Help" in the top bar now opens a page: getting started, reading the map, the case page sections, keyboard shortcuts, a notice that the comics were made with AI (also a small note on each case's comic), and a feedback section. | Help | branch `claude/island-map` | 2026-12-11 |
+| T28 | Impact numbers for the 20 new cases | Four tiles each for FIB-022..041 in `src/data/impact.js` (80 tiles), taken from each sheet's scale, disruption details, KPIs and decision actions. Every number checked against its case text; all 41 cases now show Impact tiles in the browser, no console errors. | Case page | branch `claude/impact-new-cases` | 2026-12-15 |
+| T29 | Bring CLAUDE.md up to date for 41 cases | Case count 21 → 41, the two workbooks (`data/source1.xlsx`, `source2.xlsx`) and the new `npm run extract` command, Impact coverage, current extractor warnings. | Docs | branch `claude/impact-new-cases` | 2026-12-15 |
 
 ## Backlog
 
 | ID | Task | Details | Area | Status | Priority | Next step |
 |---|---|---|---|---|---|---|
 | O1 | Fact-check 3 commonly quoted figures | Renesas ~40% of car microcontrollers (2011); ~30,000 parts in a car; almost all exported bananas are Cavendish. Edit in `src/data/facts.js`. | Facts | To do | High | Before students use the dashboard |
-| O2 | Review all facts and Impact tile labels | Read the 40 facts and 84 Impact tiles against their source/case. | Content review | To do | Medium | |
+| O2 | Review all facts and Impact tile labels | Read the 40 facts and 164 Impact tiles (41 cases) against their source/case. FIB-032, FIB-033 and FIB-035 have few hard numbers in their sheets, so their tiles lean on dates and counts — worth a closer look. | Content review | To do | Medium | |
 | O3 | Decide: move headline numbers into Excel? | Add a small "Headline numbers" table to each case sheet so editing Excel updates the Impact tiles (today `impact.js` is edited by hand). | Data | Decision needed | Medium | Decide yes/no |
 | O4 | Fill missing disruption details for FIB-020 and FIB-021 | Extractor flags both sheets as missing disruption details. | Data | To do | Medium | Update `data/source.xlsx`, then `npm run extract` |
 | O5 | Impact numbers + a fact for every new case | New cases need 4 rows in `impact.js` (or the Excel table, if O3) and ideally a linked fact in `facts.js`. | Process | Ongoing | Low | Each time a case is added |
@@ -53,3 +55,5 @@ Last updated: 2026-12-11
 | O7 | (Optional) Remember top-bar open/closed state | Top bar always starts closed on page load. | Navigation | Backlog | Low | |
 | O8 | Bigger ports on phones for crowded islands | With ~20 cases on one island, ports are small to tap on a phone (fine on desktop). | Sea chart | Backlog | Low | |
 | O9 | Add the feedback form link | Paste the form URL into `FEEDBACK_URL` in `src/components/HelpPage.jsx`; until then the button reads "Form link coming soon". | Help | Waiting on link | High | |
+| O10 | Fix the FIB-026 "Cost" KPI in the workbook | FIB-026 is Nestlé and cocoa, but its Cost KPI says "Historical cobalt price…" — likely a copy-paste slip (the figures look like cocoa prices). Not used on the Impact tiles. | Data | To do | Low | Fix in `data/source2.xlsx`, then `npm run extract` |
+| O11 | Impact summary rows missing for FIB-022..041 | The extractor reports two decisions per new case with no matching impact-summary row (e.g. FIB-035: decisions 9 and 11). | Data | To do | Low | Check the sheets, then `npm run extract` |
