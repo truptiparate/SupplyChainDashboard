@@ -25,6 +25,12 @@ export const VERTICALS = [
     match: ["mining", "metal", "steel", "ore", "mineral", "extraction", "raw material"] },
   { name: "Retail",      fg: "#A21CAF", bg: "#F9E4FB", deep: "#EAAEF0", icon: "cart",
     match: ["retail", "fashion", "apparel", "textile", "consumer", "commerce", "e-commerce"] },
+  // Added for the source2 cases (FIB-033/035/038 and FIB-025), so the list view
+  // and case page show these names instead of "Other".
+  { name: "Cosmetics & Personal Care", fg: "#0F766E", bg: "#DDF3EF", deep: "#9ED9CF", icon: "award",
+    match: ["cosmetic", "personal care", "beauty", "skincare", "skin care"] },
+  { name: "Oil & Gas",   fg: "#A16207", bg: "#FBF3D5", deep: "#EBD58A", icon: "zap",
+    match: ["oil & gas", "oil and gas", "petroleum"] },
 ];
 export const FALLBACK_STYLE = { name: "Other", bg: "#F1F1EE", fg: "#5C6D70", deep: "#D2CFC3", icon: "layers" };
 
