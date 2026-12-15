@@ -384,7 +384,7 @@ function RouteFlow({ c, quizDone, onToQuiz }) {
       <div className="moment-body" aria-live="polite">
         {locked ? (
           <div className="flow-locked">
-            <p><b>Spoiler ahead.</b> This step shows the move that scored highest, which is the answer to the quiz above.</p>
+            <p><b>Spoiler ahead.</b> This step shows the move that scored highest, which is the answer to the quiz below.</p>
             <div className="reveal-actions">
               <button className="step-btn primary" onClick={() => { setRevealed(true); nextRef.current?.focus(); }}>Show how they responded</button>
               {onToQuiz && <button className="step-btn line" onClick={onToQuiz}>Try the quiz first</button>}
@@ -967,9 +967,9 @@ function ComicMode({ c, onFinish }) {
 const SECTIONS = [
   { id: "sec-comic", label: "Comic", icon: "speech" },
   { id: "sec-impact", label: "Impact", icon: "zap" },
+  { id: "sec-route", label: "The route", icon: "route" },
   { id: "sec-call", label: "Your call", icon: "bulb" },
   { id: "sec-lab", label: "Decision lab", icon: "sliders" },
-  { id: "sec-route", label: "The route", icon: "route" },
   { id: "sec-file", label: "Case file", icon: "file" },
 ];
 
@@ -1057,6 +1057,14 @@ function CaseDetail({ c, onBack, onPrev, onNext, onOpenCase, onOpenHelp }) {
           )}
         </section>
 
+        <section id="sec-route" ref={setSectionRef("sec-route")} className="voyage-section">
+          <SectionHead
+            title="Follow the flow"
+            intro={`Go step by step with Next (or the ← → keys) to watch ${improvement ? "the change land" : "the break spread"}. Tap a stop to see what it does.`}
+          />
+          <RouteFlow c={c} quizDone={quizDone} onToQuiz={() => jump("sec-call")} />
+        </section>
+
         <section id="sec-call" ref={setSectionRef("sec-call")} className="voyage-section">
           <SectionHead
             title={improvement ? "Which move would you back?" : "Alarm! What do you do first?"}
@@ -1085,14 +1093,6 @@ function CaseDetail({ c, onBack, onPrev, onNext, onOpenCase, onOpenHelp }) {
               </div>
             </div>
           ))}
-        </section>
-
-        <section id="sec-route" ref={setSectionRef("sec-route")} className="voyage-section">
-          <SectionHead
-            title="Follow the flow"
-            intro={`Go step by step with Next (or the ← → keys) to watch ${improvement ? "the change land" : "the break spread"}. Tap a stop to see what it does.`}
-          />
-          <RouteFlow c={c} quizDone={quizDone} onToQuiz={() => jump("sec-call")} />
         </section>
 
         {/* The long-form text lives here, folded away (as in the prototype),

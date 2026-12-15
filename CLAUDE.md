@@ -241,7 +241,11 @@ Branded "Future Industry in a Box," light/colorful theme (all CSS is in the
     decided against them.
 - **Case detail ("voyage page")**: hero card + sticky section nav over one
   scrollable page, full width (1180px content column, same as the prototype
-  at https://claude.ai/artifact/VNqAaHhXPiTNPHyouYrQH1). Sections:
+  at https://claude.ai/artifact/VNqAaHhXPiTNPHyouYrQH1). Sections, in the
+  order the user chose (`SECTIONS` in `App.jsx` and the `<section>` order
+  must match): Comic → Impact ("The damage in numbers") → The route
+  ("Follow the flow") → Your call ("Alarm! What do you do first?") →
+  Decision lab → Case file. The Help page lists them in the same order.
   - **Comic** (`ComicMode`/`buildComic`): panel reader with lightbox,
     keyboard nav (←/→/O/Esc) and whole-page overview. Falls back to
     generated placeholder panels when no artwork exists.
@@ -252,11 +256,6 @@ Branded "Future Industry in a Box," light/colorful theme (all CSS is in the
     have a row. **A new case needs a row added there by hand**, otherwise the
     section shows a "not added yet" note. Every number on a tile should be
     findable in that case's workbook text.
-  - **Your call** (`YourCall`): multiple-choice quiz. Options = the first
-    decision block's decisions that have a numeric Overall score; the player
-    picks the one they think scored highest, gets right/wrong feedback with
-    every option's score, and can guess again. State is per page visit only.
-  - **Decision lab**: every decision from every block as read-only cards.
   - **The route** (`RouteFlow` + `src/data/flow.js`, headed "Follow the
     flow"): a small flow diagram, stops placed in Source → Make → Move → Sell
     columns by keyword matching on node names, curved animated links.
@@ -276,6 +275,11 @@ Branded "Future Industry in a Box," light/colorful theme (all CSS is in the
     matched to the story by keywords, so a few cases light a loosely right
     set. Node labels may be "Node 1 –", "N1 —" or "Node 1 (Supplier)";
     `stripNodePrefix()` handles all three. Lays out vertically under 600px.
+  - **Your call** (`YourCall`): multiple-choice quiz. Options = the first
+    decision block's decisions that have a numeric Overall score; the player
+    picks the one they think scored highest, gets right/wrong feedback with
+    every option's score, and can guess again. State is per page visit only.
+  - **Decision lab**: every decision from every block as read-only cards.
   - **Case file**: collapsed folds for the narrative, brand/group, scale,
     Normal KPI conditions (deliberately hidden here, not on the route),
     decision impact summary and scored ranking.

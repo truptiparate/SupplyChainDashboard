@@ -37,9 +37,9 @@ const STEPS = [
 const SECTIONS = [
   { icon: "speech", name: "Comic", text: "The story in pictures. Use the arrows or ← → keys, or open a panel full screen." },
   { icon: "zap", name: "Impact", text: "Four headline numbers that show how big the problem, or the payoff, was." },
+  { icon: "route", name: "The route", text: "The supply chain as a flow diagram. Step through it with Next (or the ← → keys) to watch the problem spread stop by stop, then see how the company responded; tap a stop for details." },
   { icon: "bulb", name: "Your call", text: "Pick the move you think scored highest. Your first guess counts; you can try again." },
   { icon: "sliders", name: "Decision lab", text: "Every option the company had, with how each one rates on cost, risk, speed and more." },
-  { icon: "route", name: "The route", text: "The supply chain as a flow diagram. Press play to watch the problem spread or the change land; tap a stop for details." },
   { icon: "file", name: "Case file", text: "The full write-up, scores and normal operating conditions, for when you want every detail." },
 ];
 
