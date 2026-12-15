@@ -1,7 +1,15 @@
 /* Builds the "The route" flow diagram for a case: which stops (nodes) exist,
    which column (Source → Make → Move → Sell) each sits in, the links between
-   neighbouring columns, and three story "moments" that light nodes up as
-   disrupted / under pressure / improved.
+   neighbouring columns, and the story "moments" (steps) that light nodes up
+   as disrupted / under pressure / improved.
+
+   Disruption cases get four steps: business as usual → what went wrong →
+   how it spread → how they responded (the top-scoring decision of the first
+   decision block, i.e. the answer to the "Your call" quiz, so the page hides
+   it until the quiz is answered or the student asks). Improvement cases keep
+   three: problem → solution → results. Each moment carries `from` (where the
+   change starts) and the flow gets `distFrom()`, so the page can light stops
+   one after another along the links instead of all at once.
 
    Ported from the prototype's buildFlow()/flowState()
    (https://claude.ai/artifact/VNqAaHhXPiTNPHyouYrQH1). Everything is derived
@@ -32,14 +40,35 @@ const hasKw = (s, kw) => {
 };
 const GENERIC_ROLE = /^(supplier|suppliers|manufacturer|manufacturers|customer|customers|oem|retailer|retailers)$/i;
 
-/* "Node 1 – Supplier (Philips)" / "N1 — Aisin Seiki ..." -> "Supplier (Philips)" */
-export const stripNodePrefix = (label) => String(label || "").replace(/^(Node\s*\d+|N\d+)\s*[:–—-]\s*/i, "").trim();
-
-const firstSentence = (t) => {
-  if (!t) return "";
-  const m = t.match(/^(.{20,170}?[.;])(\s|$)/);
-  return (m ? m[1] : t.slice(0, 160) + (t.length > 160 ? "…" : "")).replace(/;$/, ".");
+/* "Node 1 – Supplier (Philips)" / "N1 — Aisin Seiki ..." -> "Supplier (Philips)";
+   "Node 1 (Supplier)" -> "Supplier" */
+export const stripNodePrefix = (label) => {
+  const t = String(label || "").trim();
+  const bare = t.match(/^(?:Node\s*\d+|N\d+)\s*\((.+)\)$/i);
+  return bare ? bare[1].trim() : t.replace(/^(Node\s*\d+|N\d+)\s*[:–—-]\s*/i, "").trim();
 };
+
+/* Up to `max` whole sentences (about `cap` characters), so a step explains
+   itself instead of stopping after one clipped line. */
+const sentences = (t, max = 3, cap = 420) => {
+  if (!t) return "";
+  const parts = String(t).replace(/\s+/g, " ").trim().split(/(?<=[.;!?])\s+(?=[A-Z0-9("“'—–-])/);
+  let out = "";
+  for (const p of parts.slice(0, max)) {
+    if (out && (out + " " + p).length > cap) break;
+    out = out ? out + " " + p : p;
+  }
+  if (out.length > cap + 60) out = out.slice(0, cap).replace(/\s+\S*$/, "") + "…";
+  return out.replace(/;$/, ".");
+};
+
+/* The first decision block's best-scoring decision (ties: the first one) —
+   the same set and score the "Your call" quiz uses. */
+function bestDecision(c) {
+  const opts = (c.decision_blocks?.[0]?.decisions || []).filter((d) => c.scores?.[d.decision_no]?.overall != null);
+  if (!opts.length) return null;
+  return opts.reduce((a, b) => (c.scores[b.decision_no].overall > c.scores[a.decision_no].overall ? b : a));
+}
 
 const cache = new Map();
 
@@ -97,6 +126,10 @@ export function buildFlow(c) {
   const all = raw.map((_, i) => i);
   const matchSet = (text) => (!text ? [] : /\ball nodes\b|\ball \w+ nodes\b/i.test(text) ? all : all.filter((i) => mentioned(raw[i], text)));
   let moments;
+  const names = raw.map((r) => r.title);
+  const calm = raw.length <= 6
+    ? `Everything runs as planned: ${names.join(" → ")}.`
+    : "Goods move through every stop as planned.";
   if (!isImprovement(c)) {
     const trig = find(/trigger/i), aff = find(/affected/i), eff = find(/effect/i);
     let origin = matchSet(trig && trig.value);
@@ -107,20 +140,54 @@ export function buildFlow(c) {
     if (origin.length > Math.max(1, Math.ceil(raw.length / 2))) origin = [leftmost(origin)];
     hit = [...new Set(origin.concat(hit))];
     moments = [
-      { label: "Business as usual", text: "Goods move through every stop as planned.", down: [], tone: "calm" },
-      { label: "Trigger event", text: firstSentence(trig && trig.value) || "Something breaks at the start of the chain.", down: origin, tone: "hit" },
-      { label: "Effect on the chain", text: firstSentence((aff && aff.value) || (eff && eff.value)) || "The damage spreads downstream.", down: hit, tone: "hit" },
+      { label: "Business as usual", text: calm, down: [], tone: "calm" },
+      { label: "What went wrong", text: sentences(trig && trig.value) || "Something breaks at the start of the chain.", down: origin, from: origin, tone: "hit" },
+      // The prose "Effect on supply chain" reads better than the "Affected
+      // nodes" list, which is often just names; the list still picks the stops.
+      { label: "How it spread", text: sentences((eff && eff.value) || (aff && aff.value)) || "The damage spreads downstream.", down: hit, from: origin, tone: "hit", spread: true },
     ];
+    const best = bestDecision(c);
+    if (best) {
+      const said = [best["Description"], best["Action"]].filter(Boolean).join(" ");
+      let fixed = matchSet(said).filter((i) => hit.includes(i));
+      if (!fixed.length) fixed = hit;
+      moments.push({
+        label: "How they responded",
+        text: sentences(best["Action"]) || sentences(best["Description"]),
+        up: fixed,
+        strain: hit.filter((i) => !fixed.includes(i)),
+        from: fixed,
+        tone: "lift",
+        response: { no: best.decision_no, title: best["Description"] || `Decision ${best.decision_no}`, score: c.scores[best.decision_no].overall },
+      });
+    }
   } else {
     const prob = find(/problem/i), integ = find(/integrat/i), res = find(/result/i) || find(/effect/i);
+    const strain = matchSet(prob && prob.value), up = matchSet(integ && integ.value);
     moments = [
-      { label: "The problem", text: firstSentence(prob && prob.value) || "The chain works, but not well enough.", up: [], strain: matchSet(prob && prob.value), tone: "calm" },
-      { label: "Solution rolled out", text: firstSentence(integ && integ.value) || "The change lands on these stops.", up: matchSet(integ && integ.value), tone: "lift" },
-      { label: "Results", text: firstSentence(res && res.value) || "The whole chain runs faster.", up: all, tone: "lift" },
+      { label: "The problem", text: sentences(prob && prob.value) || "The chain works, but not well enough.", up: [], strain, from: strain, tone: "calm" },
+      { label: "Solution rolled out", text: sentences(integ && integ.value) || "The change lands on these stops.", up, from: up, tone: "lift" },
+      { label: "Results", text: sentences(res && res.value) || "The whole chain runs faster.", up: all, from: up.length ? up : [0], tone: "lift" },
     ];
   }
 
-  const flow = { nodes: raw, cols, edges, moments };
+  /* How many links away each stop is from the `from` set, following the
+     flow downstream (stops no link reaches: by column distance). */
+  const distFrom = (from) => {
+    const d = raw.map(() => Infinity);
+    const queue = [];
+    (from || []).forEach((i) => { d[i] = 0; queue.push(i); });
+    while (queue.length) {
+      const a = queue.shift();
+      edges.forEach((e) => { if (e.a === a && d[e.b] === Infinity) { d[e.b] = d[a] + 1; queue.push(e.b); } });
+    }
+    // Stops no link reaches (e.g. a second supplier beside the first) go by
+    // how many columns away they are, so they sit with their neighbours.
+    const c0 = from && from.length ? Math.min(...from.map((i) => raw[i].col)) : 0;
+    return d.map((x, i) => (x < Infinity ? x : Math.abs(raw[i].col - c0)));
+  };
+
+  const flow = { nodes: raw, cols, edges, moments, distFrom };
   cache.set(c.id, flow);
   return flow;
 }
@@ -152,3 +219,4 @@ export function flowState(f, m) {
 }
 
 export const STATE_TXT = { ok: "Operating normally", down: "Disrupted", strain: "Under pressure", up: "Improved" };
+export const RESPONSE_TXT = { up: "Where they acted", strain: "Still feeling the effects" };

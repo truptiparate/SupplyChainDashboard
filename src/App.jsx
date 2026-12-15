@@ -6,7 +6,7 @@ import SeaChart from "./components/SeaChart.jsx";
 import Logbook from "./components/Logbook.jsx";
 import HelpPage, { HELP_CSS } from "./components/HelpPage.jsx";
 import { IMPACT } from "./data/impact.js";
-import { buildFlow, flowState, STATE_TXT } from "./data/flow.js";
+import { buildFlow, flowState, STATE_TXT, RESPONSE_TXT } from "./data/flow.js";
 import { CONCEPTS, pickFact, rememberFact } from "./data/facts.js";
 
 /* =====================================================================
@@ -205,11 +205,18 @@ function Chip({ label, value }) {
 
 /* "The route": a simple flow diagram, matching the prototype. Small stop
    boxes (name + role only) sit in Source → Make → Move → Sell columns,
-   joined by curved links with running beads. A three-step timeline
-   (business as usual → trigger → effect, or problem → solution → results)
-   recolours stops and links; tapping a stop shows its one-line description
-   underneath. Layout/state logic lives in src/data/flow.js. */
-const FLOW_TICK_MS = 2200;
+   joined by curved links with running beads. The student steps through
+   the story with Back/Next (or ← →); nothing advances on its own. Disruption
+   cases: business as usual → what went wrong → how it spread → how they
+   responded; improvement cases: problem → solution → results. Stepping
+   forward, stops change colour one after another along the links
+   (SPREAD_S apart), and "How it spread" lists them in that order. The
+   response step is the "Your call" answer, so it stays behind a spoiler
+   card until the quiz is answered (quizDone) or the student reveals it.
+   Tapping a stop shows its description underneath. Layout/state logic
+   lives in src/data/flow.js. */
+const SPREAD_S = 0.7; // seconds between one stop changing colour and the next
+const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 function useWidth(ref) {
   const [w, setW] = useState(0);
   useEffect(() => {
@@ -262,61 +269,85 @@ function flowLayout(f, avail) {
   return { W, H, NW, NH, pos, paths, vertical };
 }
 
-function RouteFlow({ c }) {
+function RouteFlow({ c, quizDone, onToQuiz }) {
   const f = useMemo(() => buildFlow(c), [c]);
-  const [moment, setMoment] = useState(0);
+  const [view, setView] = useState({ i: 0, prev: 0 }); // current step, and the one before it
   const [sel, setSel] = useState(0);
-  const [playing, setPlaying] = useState(false);
+  const [revealed, setRevealed] = useState(false);
   const scrollRef = useRef(null);
+  const nextRef = useRef(null);
   const avail = useWidth(scrollRef);
   const last = f.moments.length - 1;
 
-  // Auto-advance one moment per tick while playing, stopping on the last.
-  useEffect(() => {
-    if (!playing) return;
-    if (moment >= last) { setPlaying(false); return; }
-    const t = setTimeout(() => setMoment((m) => Math.min(m + 1, last)), FLOW_TICK_MS);
-    return () => clearTimeout(t);
-  }, [playing, moment, last]);
-
   if (!f.nodes.length) return <EmptyWithFact>No flow nodes in the workbook for this case yet.</EmptyWithFact>;
 
-  const m = f.moments[moment];
-  const S = flowState(f, m);
+  const go = (i) => setView((v) => ({ i: Math.max(0, Math.min(last, i)), prev: v.i }));
+  const m = f.moments[view.i];
+  // The response step is the quiz answer: hold the diagram on the step
+  // before it until the quiz is answered or the student asks to see it.
+  const locked = !!m.response && !quizDone && !revealed;
+  const shown = locked ? f.moments[view.i - 1] : m;
+  const S = flowState(f, shown);
   const L = flowLayout(f, avail || 900);
   const selNode = f.nodes[sel] || f.nodes[0];
-  const togglePlay = () => {
-    if (playing) { setPlaying(false); return; }
-    if (moment >= last) setMoment(0);
-    setPlaying(true);
+
+  // Stepping forward, stops that change colour light up one after another,
+  // following the links from where the change started. Back is instant.
+  const forward = view.i > view.prev && !locked && !reducedMotion();
+  const before = forward ? flowState(f, f.moments[view.prev]) : S;
+  const changed = S.ns.map((st, i) => st !== before.ns[i]);
+  const dist = shown.from ? f.distFrom(shown.from) : null;
+  const levels = dist ? [...new Set(dist.filter((_, i) => changed[i]))].sort((a, b) => a - b) : [];
+  const delayOf = (i) => (forward && dist && changed[i] ? levels.indexOf(dist[i]) * SPREAD_S : 0);
+  const edgeDelay = (e) => Math.max(delayOf(e.a), delayOf(e.b));
+
+  // "How it spread": the hit stops, grouped by how far down the chain they are.
+  const order = m.spread && dist
+    ? [...new Set(f.nodes.map((_, i) => i).filter((i) => S.ns[i] !== "ok").map((i) => dist[i]))]
+        .sort((a, b) => a - b)
+        .map((d) => f.nodes.map((n, i) => ({ n, i })).filter(({ i }) => S.ns[i] !== "ok" && dist[i] === d))
+    : null;
+  const stateText = (st) => (shown.response && RESPONSE_TXT[st]) || STATE_TXT[st];
+
+  const onKey = (e) => {
+    if (e.key === "ArrowRight") go(view.i + 1);
+    else if (e.key === "ArrowLeft") go(view.i - 1);
+    else return;
+    e.preventDefault(); // so the comic reader's page-wide arrow keys skip it
   };
 
   return (
-    <div className="flow-card">
+    <div className="flow-card" onKeyDown={onKey}>
       <div className="flow-top">
-        <span className={`moment-pill ${m.tone}`}>{m.label}</span>
+        <div className="flow-step-head">
+          <span className={`moment-pill ${m.tone}`}>{m.label}</span>
+          <span className="flow-count">Step {view.i + 1} of {last + 1}</span>
+        </div>
         <div className="flow-legend">
           <span><i className="lk flow" />flowing</span>
           <span><i className="lk thin" />thinning</span>
-          {isImprovement(c) ? <span><i className="lk boost" />faster</span> : <span><i className="lk cut" />cut</span>}
+          {isImprovement(c) || shown.response ? <span><i className="lk boost" />{shown.response ? "fix lands here" : "faster"}</span> : <span><i className="lk cut" />cut</span>}
         </div>
       </div>
 
       <div className="flow-scroll" ref={scrollRef}>
         <div className="flow-stage" style={{ width: L.W, height: L.H }}>
           <svg className="flow-svg" width={L.W} height={L.H} viewBox={`0 0 ${L.W} ${L.H}`} aria-hidden="true">
-            {L.paths.map((d, k) => (
-              <React.Fragment key={k}>
-                <path className={`rail ${S.es[k]}`} d={d} />
-                <path className={`beads ${S.es[k]}`} d={d} />
-              </React.Fragment>
-            ))}
+            {L.paths.map((d, k) => {
+              const st = { transitionDelay: `${edgeDelay(f.edges[k])}s` };
+              return (
+                <React.Fragment key={k}>
+                  <path className={`rail ${S.es[k]}`} d={d} style={st} />
+                  <path className={`beads ${S.es[k]}`} d={d} style={st} />
+                </React.Fragment>
+              );
+            })}
           </svg>
           {f.nodes.map((r, i) => (
             <button
               key={i}
-              className={`fnode ${S.ns[i]}${sel === i ? " sel" : ""}${L.vertical ? " small" : ""}`}
-              style={{ left: L.pos[i].x, top: L.pos[i].y, width: L.NW, height: L.NH }}
+              className={`fnode ${S.ns[i]}${sel === i ? " sel" : ""}${L.vertical ? " small" : ""}${forward && changed[i] ? " lit" : ""}`}
+              style={{ left: L.pos[i].x, top: L.pos[i].y, width: L.NW, height: L.NH, "--d": `${delayOf(i)}s`, animationDelay: `${delayOf(i)}s` }}
               aria-pressed={sel === i}
               title={r.name}
               onClick={() => setSel(i)}
@@ -329,31 +360,68 @@ function RouteFlow({ c }) {
       </div>
 
       <div className="timeline">
-        <button className="play" onClick={togglePlay} aria-label={playing ? "Pause" : "Play the timeline"}>
-          {playing ? (
-            <svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
-          ) : (
-            <svg viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z" /></svg>
-          )}
+        <button className="tl-nav" onClick={() => go(view.i - 1)} disabled={view.i === 0} aria-label="Previous step">
+          <Icon name="arrowLeft" size={16} />
         </button>
         <div className="tl-track">
           {f.moments.map((x, i) => (
             <button
               key={i}
-              className={`tl-step ${x.tone}${i === moment ? " on" : ""}${i < moment ? " past" : ""}`}
-              onClick={() => { setPlaying(false); setMoment(i); }}
+              className={`tl-step ${x.tone}${i === view.i ? " on" : ""}${i < view.i ? " past" : ""}`}
+              aria-current={i === view.i ? "step" : undefined}
+              onClick={() => go(i)}
             >
               <span className="tl-dot" />
               <span className="tl-label">{x.label}</span>
             </button>
           ))}
         </div>
+        <button className="tl-nav next" ref={nextRef} onClick={() => go(view.i === last ? 0 : view.i + 1)}>
+          {view.i === last ? "Start again" : <>Next <Icon name="arrowRight" size={16} /></>}
+        </button>
       </div>
-      <p className="moment-text">{m.text}</p>
+
+      <div className="moment-body" aria-live="polite">
+        {locked ? (
+          <div className="flow-locked">
+            <p><b>Spoiler ahead.</b> This step shows the move that scored highest, which is the answer to the quiz below.</p>
+            <div className="reveal-actions">
+              <button className="step-btn primary" onClick={() => { setRevealed(true); nextRef.current?.focus(); }}>Show how they responded</button>
+              {onToQuiz && <button className="step-btn line" onClick={onToQuiz}>Try the quiz first</button>}
+            </div>
+          </div>
+        ) : (
+          <>
+            {m.response && (
+              <div className="flow-response">
+                <span className="dno">#{m.response.no}</span>
+                <b>{m.response.title}</b>
+                <span className="flow-response-score">top score, {m.response.score.toFixed(1)} / 5</span>
+              </div>
+            )}
+            <p className="moment-text">{m.text}</p>
+            {order && order.length > 1 && (
+              <div className="spread-order">
+                <span className="spread-label">How it spread</span>
+                {order.map((group, k) => (
+                  <React.Fragment key={k}>
+                    {k > 0 && <Icon name="arrowRight" size={13} />}
+                    <span className="spread-group" style={{ animationDelay: forward ? `${k * SPREAD_S}s` : "0s" }}>
+                      {group.map(({ n, i }) => (
+                        <button key={i} className={`spread-stop ${S.ns[i]}`} onClick={() => setSel(i)}>{n.title}</button>
+                      ))}
+                    </span>
+                  </React.Fragment>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </div>
 
       <div className="flow-detail">
         <b>{selNode.title}</b>{" "}
-        <span className={`fd-state ${S.ns[sel]}`}>· {STATE_TXT[S.ns[sel]]}</span>
+        <span className={`fd-state ${S.ns[sel]}`}>· {stateText(S.ns[sel])}</span>
         {selNode.desc && <p>{selNode.desc}</p>}
       </div>
     </div>
@@ -364,7 +432,7 @@ function RouteFlow({ c }) {
    are the company's own scored decisions (first decision block); the player
    picks the one they think scored highest. A right first guess says so; a
    wrong one marks the pick red, the winner(s) green, and offers another go. */
-function YourCall({ c, onToLab }) {
+function YourCall({ c, onToLab, onAnswered }) {
   const opts = useMemo(
     () => (c.decision_blocks?.[0]?.decisions || []).filter((d) => c.scores[d.decision_no]?.overall != null),
     [c]
@@ -383,6 +451,7 @@ function YourCall({ c, onToLab }) {
 
   const choose = (no) => {
     setPick(no);
+    onAnswered?.();
     if (score(no) !== best) { setTried(true); setShake(no); }
   };
 
@@ -747,6 +816,7 @@ function ComicLightbox({ panels, index, onIndex, onClose }) {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const onKey = (e) => {
+      if (e.defaultPrevented) return;
       if (e.key === "ArrowRight") { if (!isLast) onIndex(index + 1); }
       else if (e.key === "ArrowLeft") { if (!isFirst) onIndex(index - 1); }
       else if (e.key === "Escape") onClose();
@@ -804,6 +874,7 @@ function ComicMode({ c, onFinish }) {
   useEffect(() => {
     if (typeof window === "undefined" || lightbox) return;
     const onKey = (e) => {
+      if (e.defaultPrevented) return; // e.g. the flow diagram's own arrow keys
       if (e.key === "ArrowRight") go(1);
       else if (e.key === "ArrowLeft") go(-1);
       else if (e.key.toLowerCase() === "o" && hasArt) setView((v) => (v === "panel" ? "page" : "panel"));
@@ -893,22 +964,25 @@ function ComicMode({ c, onFinish }) {
    entry + stat-tile UI) even though no case has `impact` data yet — see
    CLAUDE.md. It shows a "coming soon" placeholder until that's extracted
    from the sheet, same as a case with no comic artwork does. */
+/* One title per section, shown both as the section heading and in the
+   sticky section nav, so the two always match. `imp` = improvement case. */
 const SECTIONS = [
-  { id: "sec-comic", label: "Comic", icon: "speech" },
-  { id: "sec-impact", label: "Impact", icon: "zap" },
-  { id: "sec-call", label: "Your call", icon: "bulb" },
-  { id: "sec-lab", label: "Decision lab", icon: "sliders" },
-  { id: "sec-route", label: "The route", icon: "route" },
-  { id: "sec-file", label: "Case file", icon: "file" },
+  { id: "sec-comic", title: () => "Comic", icon: "speech" },
+  { id: "sec-impact", title: (imp) => (imp ? "The payoff in numbers" : "The damage in numbers"), icon: "zap" },
+  { id: "sec-route", title: () => "Follow the flow", icon: "route" },
+  { id: "sec-call", title: (imp) => (imp ? "Which move would you back?" : "Alarm! What do you do first?"), icon: "bulb" },
+  { id: "sec-lab", title: () => "Decision lab", icon: "sliders" },
+  { id: "sec-file", title: () => "Case file", icon: "file" },
 ];
+const sectionTitle = (id, imp) => SECTIONS.find((s) => s.id === id).title(imp);
 
-function SectionNav({ active, onJump }) {
+function SectionNav({ active, onJump, improvement }) {
   return (
     <div className="secbar">
       <div className="secbar-inner">
         {SECTIONS.map((s) => (
           <button key={s.id} className={`seclink ${active === s.id ? "current" : ""}`} onClick={() => onJump(s.id)}>
-            <Icon name={s.icon} size={14} /> {s.label}
+            <Icon name={s.icon} size={14} /> {s.title(improvement)}
           </button>
         ))}
       </div>
@@ -927,6 +1001,7 @@ function FileFold({ title, children }) {
 
 function CaseDetail({ c, onBack, onPrev, onNext, onOpenCase, onOpenHelp }) {
   const [activeSection, setActiveSection] = useState(SECTIONS[0].id);
+  const [quizDone, setQuizDone] = useState(false); // unlocks the route's "How they responded" step
   const sectionRefs = useRef({});
 
   useEffect(() => { scrollStageTop(); setActiveSection(SECTIONS[0].id); }, [c.id]);
@@ -962,11 +1037,11 @@ function CaseDetail({ c, onBack, onPrev, onNext, onOpenCase, onOpenHelp }) {
     <>
       <DetailHero c={c} onBack={onBack} />
 
-      <SectionNav active={activeSection} onJump={jump} />
+      <SectionNav active={activeSection} onJump={jump} improvement={improvement} />
 
       <div className="detail voyage-sections">
         <section id="sec-comic" ref={setSectionRef("sec-comic")} className="voyage-section">
-          <SectionHead title="Comic" />
+          <SectionHead title={sectionTitle("sec-comic", improvement)} />
           {c.comic && (
             <p className="ai-note">
               <Icon name="image" size={14} /> Comic artwork made with the help of AI.{" "}
@@ -977,7 +1052,7 @@ function CaseDetail({ c, onBack, onPrev, onNext, onOpenCase, onOpenHelp }) {
         </section>
 
         <section id="sec-impact" ref={setSectionRef("sec-impact")} className="voyage-section">
-          <SectionHead title={improvement ? "The payoff in numbers" : "The damage in numbers"} />
+          <SectionHead title={sectionTitle("sec-impact", improvement)} />
           {impact.length ? (
             <ImpactGrid items={impact} />
           ) : (
@@ -985,16 +1060,24 @@ function CaseDetail({ c, onBack, onPrev, onNext, onOpenCase, onOpenHelp }) {
           )}
         </section>
 
+        <section id="sec-route" ref={setSectionRef("sec-route")} className="voyage-section">
+          <SectionHead
+            title={sectionTitle("sec-route", improvement)}
+            intro={`Go step by step with Next (or the ← → keys) to watch ${improvement ? "the change land" : "the break spread"}. Tap a stop to see what it does.`}
+          />
+          <RouteFlow c={c} quizDone={quizDone} onToQuiz={() => jump("sec-call")} />
+        </section>
+
         <section id="sec-call" ref={setSectionRef("sec-call")} className="voyage-section">
           <SectionHead
-            title={improvement ? "Which move would you back?" : "Alarm! What do you do first?"}
+            title={sectionTitle("sec-call", improvement)}
             intro="Pick the move you think scored highest. First guess counts."
           />
-          <YourCall c={c} onToLab={() => jump("sec-lab")} />
+          <YourCall c={c} onToLab={() => jump("sec-lab")} onAnswered={() => setQuizDone(true)} />
         </section>
 
         <section id="sec-lab" ref={setSectionRef("sec-lab")} className="voyage-section">
-          <SectionHead title="Decision lab" intro="Every option on the table, with how it rates." />
+          <SectionHead title={sectionTitle("sec-lab", improvement)} intro="Every option on the table, with how it rates." />
           {(c.decision_blocks || []).map((block, i) => (
             <div key={i} style={{ marginBottom: 28 }}>
               <div className="flow-label">{blockTitle(block.source) || "Decisions"}</div>
@@ -1015,19 +1098,11 @@ function CaseDetail({ c, onBack, onPrev, onNext, onOpenCase, onOpenHelp }) {
           ))}
         </section>
 
-        <section id="sec-route" ref={setSectionRef("sec-route")} className="voyage-section">
-          <SectionHead
-            title="Follow the flow"
-            intro={`Step through time to watch ${improvement ? "the change land" : "the break spread"}. Tap a stop to see what it does.`}
-          />
-          <RouteFlow c={c} />
-        </section>
-
         {/* The long-form text lives here, folded away (as in the prototype),
             so the sections above stay light. Normal KPI conditions are
             collapsed by default rather than shown on the route. */}
         <section id="sec-file" ref={setSectionRef("sec-file")} className="voyage-section">
-          <SectionHead title="Case file" intro="The full write-up, for when you want the detail." />
+          <SectionHead title={sectionTitle("sec-file", improvement)} intro="The full write-up, for when you want the detail." />
           <div className="files">
             {narrative.length > 0 && (
               <FileFold title={narrativeHeading}>
@@ -1595,8 +1670,8 @@ const CSS = `
 .beads.cut{stroke:var(--disruption);stroke-width:2.2;stroke-linecap:butt;stroke-dasharray:7 6;animation:none;}
 .beads.boost{stroke:var(--improvement);stroke-width:5.5;stroke-dasharray:0 10;animation-duration:.7s;}
 @keyframes beads{to{stroke-dashoffset:-26}}
-.fnode{position:absolute;background:var(--surface);border:2px solid #D9DCD0;border-radius:12px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:2px;padding:6px 10px;cursor:pointer;color:var(--ink);transition:border-color .3s,background .3s,transform .15s,box-shadow .2s;}
-.fnode b{font-family:'Bricolage Grotesque',sans-serif;font-size:14.5px;line-height:1.15;max-width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+.fnode{position:absolute;background:var(--surface);border:2px solid #D9DCD0;border-radius:12px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:2px;padding:6px 10px;cursor:pointer;color:var(--ink);transition:border-color .3s var(--d,0s),background .3s var(--d,0s),transform .15s,box-shadow .2s;}
+.fnode b{transition:color .3s var(--d,0s);font-family:'Bricolage Grotesque',sans-serif;font-size:14.5px;line-height:1.15;max-width:100%;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
 .fnode span{font-size:12px;color:var(--muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .fnode:hover{transform:translateY(-2px);}
 .fnode:focus-visible{outline:3px solid #FFC83D;outline-offset:2px;}
@@ -1605,11 +1680,32 @@ const CSS = `
 .fnode.down b{color:#A63A25;}
 .fnode.strain{border-color:#E3A93B;background:#FDF4E1;}
 .fnode.up{border-color:var(--improvement);background:var(--improvement-tint);}
-.fnode.down::before{content:"";position:absolute;inset:-6px;border-radius:15px;border:2px solid var(--disruption);opacity:0;animation:fpulse 1.8s ease-out infinite;}
+.fnode.down::before{content:"";position:absolute;inset:-6px;border-radius:15px;border:2px solid var(--disruption);opacity:0;animation:fpulse 1.8s ease-out infinite;animation-delay:var(--d,0s);}
 @keyframes fpulse{0%{transform:scale(.96);opacity:.6}100%{transform:scale(1.06);opacity:0}}
 .timeline{display:flex;align-items:center;gap:14px;margin-top:8px;}
-.play{width:40px;height:40px;border-radius:50%;border:none;background:var(--ink);display:flex;align-items:center;justify-content:center;flex-shrink:0;cursor:pointer;}
-.play svg{width:16px;height:16px;fill:#fff;}
+.tl-nav{display:inline-flex;align-items:center;gap:6px;flex-shrink:0;height:40px;min-width:40px;justify-content:center;border-radius:999px;border:1.5px solid var(--hairline-strong);background:var(--surface);color:var(--ink);font-size:14px;font-weight:700;cursor:pointer;padding:0 12px;}
+.tl-nav.next{background:var(--ink);border-color:var(--ink);color:#fff;padding:0 18px;}
+.tl-nav:disabled{opacity:.35;cursor:default;}
+.tl-nav:not(:disabled):hover{transform:translateY(-1px);}
+.tl-nav:focus-visible,.tl-step:focus-visible,.spread-stop:focus-visible{outline:3px solid #FFC83D;outline-offset:2px;}
+.flow-step-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.flow-count{font-size:13px;font-weight:700;color:var(--muted);}
+.moment-body{margin-top:12px;min-height:44px;}
+.moment-body .moment-text{margin-top:0;}
+.fnode.lit{animation:nodeLit .55s ease-out backwards;}
+@keyframes nodeLit{0%{transform:scale(1)}40%{transform:scale(1.07)}100%{transform:scale(1)}}
+.spread-order{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px;color:var(--muted);}
+.spread-label{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;margin-right:4px;}
+.spread-group{display:inline-flex;flex-wrap:wrap;gap:4px;animation:factSwap .35s ease-out backwards;}
+.spread-stop{border:1.5px solid var(--hairline-strong);background:var(--surface);border-radius:999px;padding:3px 10px;font-size:12.5px;font-weight:600;color:var(--ink);cursor:pointer;}
+.spread-stop.down{border-color:var(--disruption);background:var(--disruption-tint);color:#A63A25;}
+.spread-stop.strain{border-color:#E3A93B;background:#FDF4E1;color:#7A5400;}
+.flow-response{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px;margin-bottom:6px;}
+.flow-response .dno{font-family:'JetBrains Mono',ui-monospace,monospace;font-weight:700;font-size:12px;color:var(--muted);}
+.flow-response b{font-family:'Bricolage Grotesque',sans-serif;font-size:17px;}
+.flow-response-score{font-size:12.5px;font-weight:700;color:#126B5D;background:var(--improvement-tint);padding:2px 8px;border-radius:999px;}
+.flow-locked{background:#FFF6DC;border:1.5px dashed #E8B730;border-radius:14px;padding:14px 16px;}
+.flow-locked p{margin:0;font-size:14px;line-height:1.5;}
 .tl-track{flex:1;display:flex;position:relative;min-width:0;}
 .tl-track::before{content:"";position:absolute;left:8px;right:8px;top:8px;height:3px;background:#E7ECE8;border-radius:2px;}
 .tl-step{flex:1;background:none;border:none;padding:0;display:flex;flex-direction:column;align-items:flex-start;gap:6px;position:relative;text-align:left;min-width:0;cursor:pointer;}
@@ -1629,7 +1725,7 @@ const CSS = `
 .fd-state.down{color:#A63A25;}.fd-state.strain{color:#9A6A10;}.fd-state.up{color:#126B5D;}
 .flow-detail p{margin:6px 0 0;line-height:1.55;max-width:80ch;font-size:14px;}
 @media (max-width:640px){.fnode.small{padding:4px 6px;}.fnode.small b{font-size:12.5px;}.fnode.small span{font-size:10.5px;}.flow-card{padding:16px;}.moment-pill{font-size:15px;}.tl-label{font-size:11px;white-space:normal;}}
-@media (prefers-reduced-motion:reduce){.beads,.fnode.down::before,.opt.shake{animation:none;}}
+@media (prefers-reduced-motion:reduce){.beads,.fnode.down::before,.opt.shake,.fnode.lit,.spread-group{animation:none;}}
 
 /* Case file — folds */
 .files{display:flex;flex-direction:column;gap:8px;}
