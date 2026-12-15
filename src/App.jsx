@@ -112,7 +112,13 @@ function generatedPanels(c) {
   const scores = (c.decision_scores || []).filter((s) => typeof s[overallKey(s)] === "number");
   if (scores.length) {
     const best = [...scores].sort((a, b) => b[overallKey(b)] - a[overallKey(a)])[0];
-    panels.push({ title: "How it ended", caption: `Best-rated option: ${best.label} — ${best[overallKey(best)].toFixed(1)} / 5` });
+    // Why: this used to print `best.label`, but decision_scores rows have no `label`
+    // field, only `decision_no` (see CLAUDE.md), so the last generated comic panel
+    // read "Best-rated option: undefined" for every case without comic artwork.
+    // Look the decision up by its number and show its Description instead.
+    const bestDecision = (c.decision_blocks || []).flatMap((b) => b.decisions).find((d) => d.decision_no === best.decision_no);
+    const bestName = bestDecision?.["Description"] || `Decision ${best.decision_no}`;
+    panels.push({ title: "How it ended", caption: `Best-rated option: ${bestName} — ${best[overallKey(best)].toFixed(1)} / 5` });
   }
   return panels.map((p, i) => ({ ...p, index: i, page: 0, label: `Scene ${i + 1} · ${p.title}` }));
 }
