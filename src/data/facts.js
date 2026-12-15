@@ -33,6 +33,8 @@ export const CONCEPTS = {
   vmi: { name: "Vendor-managed inventory", line: "The supplier watches the retailer's stock and refills it, instead of waiting for orders." },
   transportSafety: { name: "Transport safety", line: "Moving dangerous goods safely: routes, inspections, and what happens when it goes wrong." },
   lean: { name: "Lean & quality", line: "Fix problems where they start, so defects don't travel down the line." },
+  ethics: { name: "Responsible sourcing", line: "Checking how suppliers treat their workers and the environment, not just their price and speed." },
+  traceability: { name: "Traceability", line: "Being able to follow a product back through every step to exactly where it came from." },
 };
 
 export const FACTS = [
@@ -105,12 +107,63 @@ export const FACTS = [
     text: "Around three quarters of the medicines used in the UK come from or via the EU, which is why Brexit sparked a medicine stockpile." },
   { id: "takata-humidity", concept: "recall", cases: ["FIB-019"], source: "NHTSA",
     text: "Takata airbags used a cheap propellant, ammonium nitrate, that slowly broke down in heat and humidity, so the danger grew with every year on the road." },
-  { id: "cocoa-60", concept: "concentration", cases: ["FIB-020"], source: "International Cocoa Organization",
+  { id: "cocoa-60", concept: "concentration", cases: ["FIB-020", "FIB-026"], source: "International Cocoa Organization",
     text: "Just two countries, Côte d'Ivoire and Ghana, grow about 60% of the world's cocoa." },
-  { id: "cocoa-tree", concept: "leadTime", cases: ["FIB-020"], source: "International Cocoa Organization",
+  { id: "cocoa-tree", concept: "leadTime", cases: ["FIB-020", "FIB-026"], source: "International Cocoa Organization",
     text: "A new cocoa tree takes three to five years to produce its first pods, so you can't simply plant your way out of a shortage." },
   { id: "east-palestine-length", concept: "transportSafety", cases: ["FIB-021"], source: "NTSB report, 2024",
     text: "The train that derailed in East Palestine, Ohio had about 150 cars and stretched nearly 3 km." },
+
+
+  // --- FIB-022..041: ethics, safety and contamination cases ---
+  { id: "rana-cracks", concept: "ethics", cases: ["FIB-022"], source: "ILO; Clean Clothes Campaign, Rana Plaza timeline (2013)",
+    text: "The day before Rana Plaza collapsed in 2013, cracks appeared in its walls. The shops and bank inside closed, but garment workers were ordered back to work." },
+  { id: "bangladesh-accord", concept: "ethics", cases: ["FIB-022"], source: "Accord on Fire and Building Safety in Bangladesh (2013)",
+    text: "After Rana Plaza, more than 200 fashion brands signed the Bangladesh Accord, agreeing to independent safety checks of the factories that sew their clothes." },
+  { id: "nike-factory-list", concept: "ethics", cases: ["FIB-023"], source: "Nike Corporate Responsibility Report FY04 (published 2005)",
+    text: "In 2005 Nike became one of the first big brands to publish the full list of factories that make its products, after years of criticism over working conditions." },
+  { id: "vw-wvu", cases: ["FIB-024"], source: "ICCT / West Virginia University on-road emissions study (2014)",
+    text: "Volkswagen's emissions cheat was uncovered by a small university team in West Virginia, who tested the cars on real roads instead of in a lab." },
+  { id: "vw-defeat-device", cases: ["FIB-024"], source: "US EPA notice of violation to Volkswagen, September 2015",
+    text: "VW's 'defeat device' was just software. It could tell when a car was on a test rig, and only then ran the emissions controls at full power." },
+  { id: "macondo-87", cases: ["FIB-025"], source: "US National Commission on the BP Deepwater Horizon Oil Spill (2011)",
+    text: "After the Deepwater Horizon rig exploded in 2010, oil gushed from BP's well on the seabed for 87 days before it was finally capped." },
+  { id: "cocoa-smallholders", concept: "traceability", cases: ["FIB-026", "FIB-020"], source: "World Cocoa Foundation",
+    text: "Most of the world's cocoa comes from millions of small family farms, not big plantations, which makes it hard to know who harvested the beans in your chocolate bar." },
+  { id: "foxconn-city", concept: "ethics", cases: ["FIB-027"], source: "Widely reported, 2010 (e.g. The Guardian, Bloomberg Businessweek)",
+    text: "Foxconn's Longhua campus in Shenzhen, where many iPhones were assembled, had hundreds of thousands of workers living and working on site, more people than many cities." },
+  { id: "cobalt-drc", concept: "concentration", cases: ["FIB-028"], source: "US Geological Survey, Mineral Commodity Summaries 2024",
+    text: "More than two thirds of the world's cobalt, a key ingredient in many rechargeable batteries, is mined in one country: the Democratic Republic of the Congo." },
+  { id: "cobalt-grams", cases: ["FIB-028"], source: "Amnesty International (2016); battery industry estimates",
+    text: "A phone battery holds only a few grams of cobalt, but an electric car battery can need several kilograms, so demand for it jumped with the rise of EVs." },
+  { id: "palm-half", concept: "visibility", cases: ["FIB-029"], source: "WWF, palm oil buyers' guidance",
+    text: "Palm oil is in close to half of the packaged products in a supermarket, from bread and pizza dough to shampoo and lipstick, often under a different name on the label." },
+  { id: "palm-two", concept: "concentration", cases: ["FIB-029"], source: "USDA Foreign Agricultural Service; FIB-029 case",
+    text: "Just two countries, Indonesia and Malaysia, grow about 85% of the world's palm oil." },
+  { id: "upstream-dam", concept: "transportSafety", cases: ["FIB-030"], source: "Brazil National Mining Agency (ANM) resolution, 2019",
+    text: "The Brumadinho dam was built 'upstream' style, stacking each new wall on top of old mine waste. After it collapsed in 2019, Brazil banned that design." },
+  { id: "mcas-one-sensor", concept: "singlePoint", cases: ["FIB-031"], source: "US House Transportation Committee report on the 737 MAX (2020)",
+    text: "The 737 MAX has two angle-of-attack sensors, but the MCAS system linked to both crashes acted on readings from just one of them." },
+  { id: "horse-29", concept: "traceability", cases: ["FIB-032"], source: "Food Safety Authority of Ireland, January 2013",
+    text: "The horsemeat scandal began with DNA tests on burgers in Ireland. One 'beef' burger turned out to be about 29% horse." },
+  { id: "talc-asbestos", concept: "recall", cases: ["FIB-033", "FIB-035"], source: "US FDA, Talc (cosmetics safety page)",
+    text: "Talc and asbestos can form side by side in the ground, so talc used in cosmetics has to be mined and tested carefully to keep asbestos out." },
+  { id: "fonterra-false-alarm", concept: "recall", cases: ["FIB-034"], source: "New Zealand Ministry for Primary Industries, August 2013",
+    text: "The 2013 Fonterra botulism scare was a false alarm: later tests found a harmless relative of the bacteria. By then the recall had already reached several countries." },
+  { id: "claires-mocra", concept: "recall", cases: ["FIB-035"], source: "US FDA safety alert, March 2019; Modernization of Cosmetics Regulation Act 2022",
+    text: "When the FDA found asbestos in Claire's make-up in 2019, it could only warn shoppers: it had no power to order a cosmetics recall. A 2022 US law changed that." },
+  { id: "maggi-kilns", concept: "recall", cases: ["FIB-036"], source: "Press coverage, 2015 (e.g. Reuters, The Economic Times)",
+    text: "MAGGI noodles vanished from Indian shops for about five months in 2015. Nestlé had the recalled packets burned as fuel in cement kilns." },
+  { id: "mcd-onions", concept: "traceability", cases: ["FIB-037"], source: "US CDC outbreak notice, October 2024",
+    text: "In the 2024 McDonald's E. coli outbreak, the likely culprit wasn't the beef. It was the slivered onions on the Quarter Pounder, traced back to a single supplier." },
+  { id: "balea-batch", concept: "traceability", cases: ["FIB-038"], source: "dm-drogerie markt recall notice, 2025; FIB-038 case",
+    text: "Batch numbers make recalls precise: when dm recalled a Balea hand serum in 2025, only one batch had to come off the shelves in its 4,000+ stores." },
+  { id: "listeria-fridge", concept: "recall", cases: ["FIB-039", "FIB-041"], source: "US CDC, Listeria",
+    text: "Most food bugs slow right down in the fridge, but Listeria keeps growing, which is why ready-to-eat foods are a common source of outbreaks." },
+  { id: "kinder-tank", concept: "singlePoint", cases: ["FIB-040"], source: "Belgian food safety agency (AFSCA) and ECDC, April 2022",
+    text: "The salmonella in Kinder chocolates was traced to a buttermilk tank at one Ferrero factory in Arlon, Belgium. Its eggs were sold in many countries, so children fell ill across Europe and beyond." },
+  { id: "jif-lexington", concept: "concentration", cases: ["FIB-041"], source: "J.M. Smucker / US FDA recall notice, May 2022",
+    text: "Jif peanut butter for the US comes mainly from one big plant in Lexington, Kentucky. When salmonella was found there in 2022, jars across the country were recalled." },
 
   // --- General ---
   { id: "food-third", concept: "waste", source: "FAO, Global Food Losses and Food Waste, 2011",
@@ -129,7 +182,9 @@ export const FACTS = [
 
 /* Pick a random fact, never the one shown last (remembered across reloads
    when the browser allows it). `prefer` narrows the pool, e.g. to facts
-   linked to the case being viewed, falling back to all facts.
+   linked to the case being viewed, falling back to all facts. `seen` lists
+   facts this card has already shown, so the 20-second rotation in FactCard
+   works through new ones instead of bouncing between two.
    Picking doesn't record anything: call rememberFact() once a fact is
    actually on screen (React may run a state initialiser twice in dev). */
 const LAST_KEY = "fib-last-fact";
@@ -138,12 +193,15 @@ function readLast() {
   if (lastShown) return lastShown;
   try { return localStorage.getItem(LAST_KEY); } catch { return null; }
 }
-export function pickFact(prefer) {
-  const preferred = prefer ? FACTS.filter(prefer) : [];
-  const pool = preferred.length ? preferred : FACTS;
+export function pickFact(prefer, seen = []) {
   const last = readLast();
-  const options = pool.length > 1 ? pool.filter((f) => f.id !== last) : pool;
-  return options[Math.floor(Math.random() * options.length)];
+  const fresh = (f) => f.id !== last && !seen.includes(f.id);
+  // Preferred facts this card hasn't shown yet, then any unseen fact, then
+  // (once a card has shown everything) anything but the current one.
+  let pool = prefer ? FACTS.filter((f) => prefer(f) && fresh(f)) : [];
+  if (!pool.length) pool = FACTS.filter(fresh);
+  if (!pool.length) pool = FACTS.filter((f) => f.id !== last);
+  return pool[Math.floor(Math.random() * pool.length)];
 }
 export function rememberFact(id) {
   lastShown = id;

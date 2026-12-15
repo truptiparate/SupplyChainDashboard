@@ -2,12 +2,13 @@
 
 ## What this project is
 
-A browsable library of real-world supply chain case studies — **21 cases**
-(`FIB-001`..`FIB-021`) covering both disruptions (something broke, a response
+A browsable library of real-world supply chain case studies — **41 cases**
+(`FIB-001`..`FIB-041`) covering both disruptions (something broke, a response
 was needed — chip fires, cyberattacks, recalls, blockages, geopolitical
 single-source risk, etc.) and improvements (a proactive change — RFID
-rollouts, vertical integration, digital ops). Source of truth is a
-hand-authored Excel workbook, one sheet per case. This is qualitative
+rollouts, vertical integration, digital ops). Source of truth is
+hand-authored Excel workbooks (`data/source1.xlsx` has FIB-001..021,
+`data/source2.xlsx` has FIB-022..041), one sheet per case. This is qualitative
 narrative + some numeric scoring, not transactional data (no SKUs/inventory/
 orders). Each case can be explored as a step-by-step guided walkthrough, and
 a subset of cases additionally have a hand-drawn 12-panel comic.
@@ -18,7 +19,8 @@ Real Vite + React project — `npm install`, `npm run dev`, `npm run build`.
 
 ```
 data/
-  source.xlsx          <- the original workbook (replace this when the user sends an update)
+  source1.xlsx         <- workbooks, one sheet per case (replace when the user sends an update)
+  source2.xlsx            extract.py reads every data/source*.xlsx in numeric order
 scripts/
   extract.py            <- Excel -> JSON extraction engine (label-anchored, see below)
 public/
@@ -50,7 +52,7 @@ npm install       # once, or after dependency changes
 npm run dev        # local dev server with HMR at localhost:5173
 npm run build       # production build -> dist/index.html
 npm run preview      # serve the production build locally to sanity-check it
-npm run extract       # re-run the Excel -> JSON extraction (python3 scripts/extract.py data/source.xlsx src/data/cases.json)
+npm run extract       # re-run the Excel -> JSON extraction (python3 scripts/extract.py src/data/cases.json; reads data/source*.xlsx)
 ```
 
 `npm run extract` requires `openpyxl` (`pip install openpyxl`) — not a node
@@ -158,8 +160,9 @@ of each, both fall out of the scan automatically — nothing hardcoded.
 - `validate_case()` + `main()`'s end-of-run report flag cases missing header
   fields, missing disruption/improvement details, missing KPIs, missing
   decisions, or decisions with no matching impact-summary row — check this
-  output after any extraction, it currently flags FIB-020 and FIB-021 as
-  missing disruption details.
+  output after any extraction. It currently flags FIB-020 and FIB-021 as
+  missing disruption details, and FIB-022..041 as having two decisions each
+  with no impact-summary row.
 
 ### `decision_no` keys
 `decisions_impact_summary` and `decision_scores` rows are keyed `decision_no`
@@ -243,10 +246,12 @@ Branded "Future Industry in a Box," light/colorful theme (all CSS is in the
     keyboard nav (←/→/O/Esc) and whole-page overview. Falls back to
     generated placeholder panels when no artwork exists.
   - **Impact** (`ImpactGrid`): four headline-number tiles per case from
-    `src/data/impact.js`. That file is hand-authored (ported from the
-    prototype) because the workbook has no structured headline-stat field —
-    **a new case needs a row added there by hand**, otherwise the section
-    shows a "not added yet" note.
+    `src/data/impact.js`. That file is hand-authored (FIB-001..021 ported
+    from the prototype, FIB-022..041 picked from each sheet's own text)
+    because the workbook has no structured headline-stat field. All 41 cases
+    have a row. **A new case needs a row added there by hand**, otherwise the
+    section shows a "not added yet" note. Every number on a tile should be
+    findable in that case's workbook text.
   - **Your call** (`YourCall`): multiple-choice quiz. Options = the first
     decision block's decisions that have a numeric Overall score; the player
     picks the one they think scored highest, gets right/wrong feedback with
@@ -264,7 +269,14 @@ Branded "Future Industry in a Box," light/colorful theme (all CSS is in the
     decision impact summary and scored ranking.
 - **"Did you know?" facts** (`FactCard` + `src/data/facts.js`): a random
   supply chain fact, never the same one twice in a row (last id kept in
-  `localStorage`), picked fresh each time the card mounts. Shown in four
+  `localStorage`), picked fresh each time the card mounts and swapped for a
+  new one every 10 s (`FACT_SECONDS`; a thin bar along the bottom counts
+  down). The timer pauses on mouse hover, keyboard focus or a hidden browser
+  tab; a mouse click does not pause it. No pause button: the user decided
+  hover is enough. Each
+  card works through facts it hasn't shown yet (case pages: that case's
+  facts first). 64 facts, every one of the 41 cases linked by at least one.
+  Shown in four
   places: floating on the sea chart (bottom-left; its × shrinks it to a
   "Did you know?" pill rather than removing it, since no corner of the map is
   free of ports at every screen size), as a banner at the top of the Logbook,
@@ -312,5 +324,6 @@ when a new follow-up is agreed, add it to **Backlog**. Never reuse an ID.
 ## Open issues (not cosmetic — read before touching the Outcome view)
 
 - FIB-020 and FIB-021 are flagged incomplete by `validate_case()` (missing
-  disruption details) — check `npm run extract`'s terminal output after any
+  disruption details), and FIB-022..041 each have two decisions with no
+  impact-summary row — check `npm run extract`'s terminal output after any
   re-extraction for the current list, it's not static.
