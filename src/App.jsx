@@ -564,12 +564,12 @@ function ImpactGrid({ items }) {
    fresh every time the card mounts, then swapped for a new one every
    FACT_SECONDS (the thin bar along the bottom shows the countdown). The
    timer pauses while the mouse is over the card, while it has keyboard
-   focus, while the browser tab is hidden, or when the reader presses pause.
+   focus, or while the browser tab is hidden.
    Where the fact maps to a concept, a small "You're learning" line names it;
    where it maps to cases, "See it happen" links open them (only when onOpen
    is given). `prefer` narrows the pool, e.g. to facts about the case being
    viewed; the rotation goes through those first, then all facts. */
-const FACT_SECONDS = 20;
+const FACT_SECONDS = 10;
 const shortCaseName = (id) => {
   const name = caseById(id)?.name || id;
   return name.split(/\s+[—–]\s+|\s*\(/)[0];
@@ -578,7 +578,6 @@ function FactCard({ variant = "inline", prefer, currentCaseId, onOpen, onClose }
   const [fact, setFact] = useState(() => pickFact(prefer));
   const [turn, setTurn] = useState(0); // restarts the countdown bar, even if the same fact comes back
   const seen = useRef([]);
-  const [stopped, setStopped] = useState(false); // reader pressed pause
   const [hover, setHover] = useState(false);
   const [kbFocus, setKbFocus] = useState(false);
   const [tabHidden, setTabHidden] = useState(() => typeof document !== "undefined" && document.hidden);
@@ -592,7 +591,7 @@ function FactCard({ variant = "inline", prefer, currentCaseId, onOpen, onClose }
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
   const next = () => { setFact(pickFact(prefer, seen.current)); setTurn((t) => t + 1); };
-  const paused = stopped || hover || kbFocus || tabHidden;
+  const paused = hover || kbFocus || tabHidden;
   const concept = fact.concept ? CONCEPTS[fact.concept] : null;
   const links = onOpen ? (fact.cases || []).filter((id) => id !== currentCaseId && caseById(id)) : [];
   return (
@@ -609,15 +608,6 @@ function FactCard({ variant = "inline", prefer, currentCaseId, onOpen, onClose }
       <div className="fact-head">
         <span className="fact-badge"><Icon name="bulb" size={14} /> Did you know?</span>
         <button className="fact-btn" onClick={next} aria-label="Show another fact">Another</button>
-        <button
-          className="fact-btn fact-icon-btn"
-          onClick={() => setStopped((v) => !v)}
-          aria-pressed={stopped}
-          aria-label={stopped ? `Resume new facts every ${FACT_SECONDS} seconds` : "Pause new facts"}
-          title={stopped ? "Resume" : `Pause (a new fact appears every ${FACT_SECONDS} s)`}
-        >
-          <Icon name={stopped ? "play" : "pause"} size={12} />
-        </button>
         {onClose && (
           <button className="fact-btn fact-icon-btn" onClick={onClose} aria-label="Minimise fact"><Icon name="close" size={14} /></button>
         )}
