@@ -561,45 +561,92 @@ function ImpactGrid({ items }) {
 }
 
 /* "Did you know?" — a random supply chain fact (src/data/facts.js), picked
-   fresh every time the card mounts, so a reload or coming back to a view
-   shows a new one. Where the fact maps to a concept, a small "You're
-   learning" line names it; where it maps to cases, "See it happen" links
-   open them (only when onOpen is given). `prefer` narrows the pool, e.g. to
-   facts about the case being viewed. */
+   fresh every time the card mounts, then swapped for a new one every
+   FACT_SECONDS (the thin bar along the bottom shows the countdown). The
+   timer pauses while the mouse is over the card, while it has keyboard
+   focus, while the browser tab is hidden, or when the reader presses pause.
+   Where the fact maps to a concept, a small "You're learning" line names it;
+   where it maps to cases, "See it happen" links open them (only when onOpen
+   is given). `prefer` narrows the pool, e.g. to facts about the case being
+   viewed; the rotation goes through those first, then all facts. */
+const FACT_SECONDS = 20;
 const shortCaseName = (id) => {
   const name = caseById(id)?.name || id;
   return name.split(/\s+[—–]\s+|\s*\(/)[0];
 };
 function FactCard({ variant = "inline", prefer, currentCaseId, onOpen, onClose }) {
   const [fact, setFact] = useState(() => pickFact(prefer));
-  useEffect(() => { rememberFact(fact.id); }, [fact.id]);
+  const [turn, setTurn] = useState(0); // restarts the countdown bar, even if the same fact comes back
+  const seen = useRef([]);
+  const [stopped, setStopped] = useState(false); // reader pressed pause
+  const [hover, setHover] = useState(false);
+  const [kbFocus, setKbFocus] = useState(false);
+  const [tabHidden, setTabHidden] = useState(() => typeof document !== "undefined" && document.hidden);
+  useEffect(() => {
+    rememberFact(fact.id);
+    if (!seen.current.includes(fact.id)) seen.current.push(fact.id);
+  }, [fact.id]);
+  useEffect(() => {
+    const onVis = () => setTabHidden(document.hidden);
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+  const next = () => { setFact(pickFact(prefer, seen.current)); setTurn((t) => t + 1); };
+  const paused = stopped || hover || kbFocus || tabHidden;
   const concept = fact.concept ? CONCEPTS[fact.concept] : null;
   const links = onOpen ? (fact.cases || []).filter((id) => id !== currentCaseId && caseById(id)) : [];
   return (
-    <aside className={`fact fact-${variant}`} aria-label="Supply chain fact">
+    <aside
+      className={`fact fact-${variant}${paused ? " is-paused" : ""}`}
+      aria-label="Supply chain fact"
+      onPointerEnter={(e) => { if (e.pointerType === "mouse") setHover(true); }}
+      onPointerLeave={() => setHover(false)}
+      // Only keyboard focus pauses: a mouse click leaves focus on the button,
+      // which would otherwise stop the rotation until the reader clicks away.
+      onFocus={(e) => { if (e.target.matches?.(":focus-visible")) setKbFocus(true); }}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setKbFocus(false); }}
+    >
       <div className="fact-head">
         <span className="fact-badge"><Icon name="bulb" size={14} /> Did you know?</span>
-        <button className="fact-btn" onClick={() => setFact(pickFact(prefer))} aria-label="Show another fact">Another</button>
+        <button className="fact-btn" onClick={next} aria-label="Show another fact">Another</button>
+        <button
+          className="fact-btn fact-icon-btn"
+          onClick={() => setStopped((v) => !v)}
+          aria-pressed={stopped}
+          aria-label={stopped ? `Resume new facts every ${FACT_SECONDS} seconds` : "Pause new facts"}
+          title={stopped ? "Resume" : `Pause (a new fact appears every ${FACT_SECONDS} s)`}
+        >
+          <Icon name={stopped ? "play" : "pause"} size={12} />
+        </button>
         {onClose && (
-          <button className="fact-btn fact-close" onClick={onClose} aria-label="Minimise fact"><Icon name="close" size={14} /></button>
+          <button className="fact-btn fact-icon-btn" onClick={onClose} aria-label="Minimise fact"><Icon name="close" size={14} /></button>
         )}
       </div>
-      <p className="fact-text">{fact.text}</p>
-      {concept && (
-        <p className="fact-concept">
-          <span className="fact-concept-label">You're learning</span> <b>{concept.name}</b>: {concept.line}
-        </p>
-      )}
-      {links.length > 0 && (
-        <div className="fact-links">
-          See it happen
-          {links.map((id) => (
-            <button key={id} className="fact-link" onClick={() => onOpen(id)}>
-              {id} · {shortCaseName(id)} <Icon name="arrowRight" size={13} />
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="fact-body" key={turn}>
+        <p className="fact-text">{fact.text}</p>
+        {concept && (
+          <p className="fact-concept">
+            <span className="fact-concept-label">You're learning</span> <b>{concept.name}</b>: {concept.line}
+          </p>
+        )}
+        {links.length > 0 && (
+          <div className="fact-links">
+            See it happen
+            {links.map((id) => (
+              <button key={id} className="fact-link" onClick={() => onOpen(id)}>
+                {id} · {shortCaseName(id)} <Icon name="arrowRight" size={13} />
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="fact-timer" aria-hidden="true">
+        <i
+          key={turn}
+          style={{ animationDuration: `${FACT_SECONDS}s`, animationPlayState: paused ? "paused" : "running" }}
+          onAnimationEnd={next}
+        />
+      </div>
     </aside>
   );
 }
@@ -1574,7 +1621,13 @@ details.file summary{cursor:pointer;padding:14px 16px;font-weight:700;font-famil
 .fact-badge{display:inline-flex;align-items:center;gap:6px;background:#FFF1C7;color:#7A5400;font-size:11.5px;font-weight:700;letter-spacing:.02em;padding:4px 10px;border-radius:999px;}
 .fact-btn{margin-left:auto;background:none;border:1.5px solid var(--hairline-strong);color:var(--muted);border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;}
 .fact-btn:hover{border-color:var(--ink);color:var(--ink);}
-.fact-btn.fact-close{margin-left:0;padding:3px 6px;}
+.fact-btn.fact-icon-btn{margin-left:0;padding:3px 6px;min-width:26px;justify-content:center;}
+.fact-body{animation:factSwap .35s ease-out;}
+@keyframes factSwap{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.fact-timer{height:3px;margin-top:12px;border-radius:999px;background:rgba(232,183,48,.22);overflow:hidden;}
+.fact-timer i{display:block;height:100%;width:100%;background:#E8B730;border-radius:inherit;transform-origin:left center;transform:scaleX(0);animation-name:factTimer;animation-timing-function:linear;animation-fill-mode:forwards;}
+.fact.is-paused .fact-timer i{background:#C9B27A;}
+@keyframes factTimer{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 .fact-btn:focus-visible,.fact-link:focus-visible{outline:3px solid #FFC83D;outline-offset:2px;}
 .fact-text{margin:0;font-size:14.5px;line-height:1.5;font-weight:500;}
 .fact-concept{margin:8px 0 0;font-size:12.5px;line-height:1.45;color:var(--muted);}
@@ -1591,7 +1644,7 @@ details.file summary{cursor:pointer;padding:14px 16px;font-weight:700;font-famil
 .fact-pill:hover{transform:translateY(-1px);}
 .fact-pill:focus-visible{outline:3px solid #0E2A3B;outline-offset:2px;}
 @keyframes factIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-@media (prefers-reduced-motion:reduce){.fact-float{animation:none;}}
+@media (prefers-reduced-motion:reduce){.fact-float,.fact-body{animation:none;}}
 /* Bottom case nav */
 .detail-nav{max-width:1180px;margin:40px auto 0;padding:24px 48px 100px;display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--hairline);}
 .nav-btn{display:flex;align-items:center;gap:8px;background:none;border:none;cursor:pointer;color:var(--ink);font-size:13.5px;font-weight:500;padding:8px;}

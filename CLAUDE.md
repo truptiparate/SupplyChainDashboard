@@ -262,7 +262,13 @@ Branded "Future Industry in a Box," light/colorful theme (all CSS is in the
     decision impact summary and scored ranking.
 - **"Did you know?" facts** (`FactCard` + `src/data/facts.js`): a random
   supply chain fact, never the same one twice in a row (last id kept in
-  `localStorage`), picked fresh each time the card mounts. Shown in four
+  `localStorage`), picked fresh each time the card mounts and swapped for a
+  new one every 20 s (`FACT_SECONDS`; a thin bar along the bottom counts
+  down). The timer pauses on mouse hover, keyboard focus, a hidden browser
+  tab, or the card's pause button; a mouse click does not pause it. Each
+  card works through facts it hasn't shown yet (case pages: that case's
+  facts first). 64 facts, every one of the 41 cases linked by at least one.
+  Shown in four
   places: floating on the sea chart (bottom-left; its × shrinks it to a
   "Did you know?" pill rather than removing it, since no corner of the map is
   free of ports at every screen size), as a banner at the top of the Logbook,
