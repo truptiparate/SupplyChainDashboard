@@ -245,7 +245,10 @@ Branded "Future Industry in a Box," light/colorful theme (all CSS is in the
   order the user chose (`SECTIONS` in `App.jsx` and the `<section>` order
   must match): Comic → Impact ("The damage in numbers") → The route
   ("Follow the flow") → Your call ("Alarm! What do you do first?") →
-  Decision lab → Case file. The Help page lists them in the same order.
+  Decision lab → Case file. Each `SECTIONS` entry's `title(improvement)` is
+  used for both the heading and the sticky nav link, so they always match
+  (improvement cases: "The payoff in numbers", "Which move would you
+  back?"). The Help page lists them in the same order, by the same names.
   - **Comic** (`ComicMode`/`buildComic`): panel reader with lightbox,
     keyboard nav (←/→/O/Esc) and whole-page overview. Falls back to
     generated placeholder panels when no artwork exists.

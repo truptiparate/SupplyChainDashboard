@@ -45,6 +45,7 @@ Last updated: 2026-12-11
 | T31 | Facts for the 20 new cases | 24 new facts with sources for FIB-022..041 (64 in total) and two new concepts, Responsible sourcing and Traceability. All 41 cases now have at least one linked fact. | Facts | branch `claude/impact-new-cases` | 2026-12-15 |
 | T32 | Make "Follow the flow" easier to follow | No more auto-play: students step with Back/Next or ← →, with "Step N of M". On "How it spread", stops turn red one by one along the links and a "How it spread" list shows the order. New 4th step "How they responded" shows the top-scoring decision and where it acted, behind a spoiler card until the quiz is answered. Step text now up to 3 full sentences. Also fixed "Node 1 (Supplier)" labels showing as "Node 1" (FIB-023). Checked all 41 cases in the browser. | Case page | branch `claude/route-walkthrough` | 2026-12-15 |
 | T33 | Reorder the case page sections | Now Comic → The damage in numbers → Follow the flow → Alarm! What do you do first? → Decision lab → Case file (top section nav and Help page match). The route's spoiler card now says the quiz is below. | Case page | branch `claude/route-walkthrough` | 2026-12-15 |
+| T34 | Section links match the headings | The sticky links at the top of a case page now use the section headings ("The damage in numbers", "Follow the flow", "Alarm! What do you do first?"; improvement cases "The payoff in numbers", "Which move would you back?"), from one shared list. The Help page uses the same names. | Case page | branch `claude/route-walkthrough` | 2026-12-15 |
 
 ## Backlog
 

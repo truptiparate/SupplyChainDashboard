@@ -36,9 +36,9 @@ const STEPS = [
 
 const SECTIONS = [
   { icon: "speech", name: "Comic", text: "The story in pictures. Use the arrows or ← → keys, or open a panel full screen." },
-  { icon: "zap", name: "Impact", text: "Four headline numbers that show how big the problem, or the payoff, was." },
-  { icon: "route", name: "The route", text: "The supply chain as a flow diagram. Step through it with Next (or the ← → keys) to watch the problem spread stop by stop, then see how the company responded; tap a stop for details." },
-  { icon: "bulb", name: "Your call", text: "Pick the move you think scored highest. Your first guess counts; you can try again." },
+  { icon: "zap", name: "The damage in numbers", text: "Four headline numbers that show how big the problem was (for improvement cases: \"The payoff in numbers\")." },
+  { icon: "route", name: "Follow the flow", text: "The supply chain as a flow diagram. Step through it with Next (or the ← → keys) to watch the problem spread stop by stop, then see how the company responded; tap a stop for details." },
+  { icon: "bulb", name: "Alarm! What do you do first?", text: "Pick the move you think scored highest. Your first guess counts; you can try again. (Improvement cases ask \"Which move would you back?\")" },
   { icon: "sliders", name: "Decision lab", text: "Every option the company had, with how each one rates on cost, risk, speed and more." },
   { icon: "file", name: "Case file", text: "The full write-up, scores and normal operating conditions, for when you want every detail." },
 ];
@@ -171,8 +171,8 @@ export default function HelpPage({ onBack }) {
                 can simplify events or get small details wrong, such as logos, faces, places or numbers.
               </p>
               <p>
-                Treat the comic as a way into the story, not as evidence. For facts and figures, use the <b>Impact</b>,{" "}
-                <b>Decision lab</b> and <b>Case file</b> sections, which come from researched sources.
+                Treat the comic as a way into the story, not as evidence. For facts and figures, use the sections{" "}
+                <b>The damage in numbers</b>, <b>Decision lab</b> and <b>Case file</b>, which come from researched sources.
               </p>
               <p className="hp-muted">Cases without finished artwork show simple placeholder panels made from the case data.</p>
             </div>

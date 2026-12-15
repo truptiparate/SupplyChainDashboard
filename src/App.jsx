@@ -964,22 +964,25 @@ function ComicMode({ c, onFinish }) {
    entry + stat-tile UI) even though no case has `impact` data yet — see
    CLAUDE.md. It shows a "coming soon" placeholder until that's extracted
    from the sheet, same as a case with no comic artwork does. */
+/* One title per section, shown both as the section heading and in the
+   sticky section nav, so the two always match. `imp` = improvement case. */
 const SECTIONS = [
-  { id: "sec-comic", label: "Comic", icon: "speech" },
-  { id: "sec-impact", label: "Impact", icon: "zap" },
-  { id: "sec-route", label: "The route", icon: "route" },
-  { id: "sec-call", label: "Your call", icon: "bulb" },
-  { id: "sec-lab", label: "Decision lab", icon: "sliders" },
-  { id: "sec-file", label: "Case file", icon: "file" },
+  { id: "sec-comic", title: () => "Comic", icon: "speech" },
+  { id: "sec-impact", title: (imp) => (imp ? "The payoff in numbers" : "The damage in numbers"), icon: "zap" },
+  { id: "sec-route", title: () => "Follow the flow", icon: "route" },
+  { id: "sec-call", title: (imp) => (imp ? "Which move would you back?" : "Alarm! What do you do first?"), icon: "bulb" },
+  { id: "sec-lab", title: () => "Decision lab", icon: "sliders" },
+  { id: "sec-file", title: () => "Case file", icon: "file" },
 ];
+const sectionTitle = (id, imp) => SECTIONS.find((s) => s.id === id).title(imp);
 
-function SectionNav({ active, onJump }) {
+function SectionNav({ active, onJump, improvement }) {
   return (
     <div className="secbar">
       <div className="secbar-inner">
         {SECTIONS.map((s) => (
           <button key={s.id} className={`seclink ${active === s.id ? "current" : ""}`} onClick={() => onJump(s.id)}>
-            <Icon name={s.icon} size={14} /> {s.label}
+            <Icon name={s.icon} size={14} /> {s.title(improvement)}
           </button>
         ))}
       </div>
@@ -1034,11 +1037,11 @@ function CaseDetail({ c, onBack, onPrev, onNext, onOpenCase, onOpenHelp }) {
     <>
       <DetailHero c={c} onBack={onBack} />
 
-      <SectionNav active={activeSection} onJump={jump} />
+      <SectionNav active={activeSection} onJump={jump} improvement={improvement} />
 
       <div className="detail voyage-sections">
         <section id="sec-comic" ref={setSectionRef("sec-comic")} className="voyage-section">
-          <SectionHead title="Comic" />
+          <SectionHead title={sectionTitle("sec-comic", improvement)} />
           {c.comic && (
             <p className="ai-note">
               <Icon name="image" size={14} /> Comic artwork made with the help of AI.{" "}
@@ -1049,7 +1052,7 @@ function CaseDetail({ c, onBack, onPrev, onNext, onOpenCase, onOpenHelp }) {
         </section>
 
         <section id="sec-impact" ref={setSectionRef("sec-impact")} className="voyage-section">
-          <SectionHead title={improvement ? "The payoff in numbers" : "The damage in numbers"} />
+          <SectionHead title={sectionTitle("sec-impact", improvement)} />
           {impact.length ? (
             <ImpactGrid items={impact} />
           ) : (
@@ -1059,7 +1062,7 @@ function CaseDetail({ c, onBack, onPrev, onNext, onOpenCase, onOpenHelp }) {
 
         <section id="sec-route" ref={setSectionRef("sec-route")} className="voyage-section">
           <SectionHead
-            title="Follow the flow"
+            title={sectionTitle("sec-route", improvement)}
             intro={`Go step by step with Next (or the ← → keys) to watch ${improvement ? "the change land" : "the break spread"}. Tap a stop to see what it does.`}
           />
           <RouteFlow c={c} quizDone={quizDone} onToQuiz={() => jump("sec-call")} />
@@ -1067,14 +1070,14 @@ function CaseDetail({ c, onBack, onPrev, onNext, onOpenCase, onOpenHelp }) {
 
         <section id="sec-call" ref={setSectionRef("sec-call")} className="voyage-section">
           <SectionHead
-            title={improvement ? "Which move would you back?" : "Alarm! What do you do first?"}
+            title={sectionTitle("sec-call", improvement)}
             intro="Pick the move you think scored highest. First guess counts."
           />
           <YourCall c={c} onToLab={() => jump("sec-lab")} onAnswered={() => setQuizDone(true)} />
         </section>
 
         <section id="sec-lab" ref={setSectionRef("sec-lab")} className="voyage-section">
-          <SectionHead title="Decision lab" intro="Every option on the table, with how it rates." />
+          <SectionHead title={sectionTitle("sec-lab", improvement)} intro="Every option on the table, with how it rates." />
           {(c.decision_blocks || []).map((block, i) => (
             <div key={i} style={{ marginBottom: 28 }}>
               <div className="flow-label">{blockTitle(block.source) || "Decisions"}</div>
@@ -1099,7 +1102,7 @@ function CaseDetail({ c, onBack, onPrev, onNext, onOpenCase, onOpenHelp }) {
             so the sections above stay light. Normal KPI conditions are
             collapsed by default rather than shown on the route. */}
         <section id="sec-file" ref={setSectionRef("sec-file")} className="voyage-section">
-          <SectionHead title="Case file" intro="The full write-up, for when you want the detail." />
+          <SectionHead title={sectionTitle("sec-file", improvement)} intro="The full write-up, for when you want the detail." />
           <div className="files">
             {narrative.length > 0 && (
               <FileFold title={narrativeHeading}>
