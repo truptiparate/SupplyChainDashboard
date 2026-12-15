@@ -28,6 +28,25 @@ function scrollStageTop() {
   document.querySelector(".main-stage")?.scrollTo({ top: 0 });
 }
 
+/* ---------------- Page address ---------------- */
+/* Why: the open case used to live only in React state, so refreshing the page
+   dropped you back on the map, the browser's Back button left the site, and a
+   case could not be linked to. The open page is now part of the address:
+     #/            map or logbook
+     #/FIB-038     that case
+     #/help        help page
+   The part after "#" never reaches the server, so this needs no routing
+   library or server setup and also works in the single-file build. */
+function readAddress() {
+  const page = window.location.hash.replace(/^#\/?/, "").toLowerCase();
+  if (page === "help") return { help: true, id: null };
+  // An id that doesn't exist (typo, old link) falls back to the map.
+  return { help: false, id: CASES.find((c) => c.id.toLowerCase() === page)?.id ?? null };
+}
+function goTo(page = "") {
+  window.location.hash = `/${page}`;
+}
+
 /* ---------------- Data helpers ---------------- */
 function narrativeOf(c) {
   return (isImprovement(c) ? c.improvement : c.disruption) || [];
@@ -982,7 +1001,12 @@ function CaseDetail({ c, onBack, onPrev, onNext, onOpenCase, onOpenHelp }) {
               <div className="decision-grid">
                 {block.decisions.map((d, j) => (
                   <div className="decision-block" key={j}>
-                    <div className="decision-block-title">{d["Description"] || `Decision ${d.decision_no ?? j + 1}`}</div>
+                    {/* The number comes from decision_no, the same one the quiz shows,
+                        so it doesn't have to be typed into the name in Excel ("D1 – ..."). */}
+                    <div className="decision-block-title">
+                      <span className="dno">#{d.decision_no ?? j + 1}</span>
+                      {d["Description"] || `Decision ${d.decision_no ?? j + 1}`}
+                    </div>
                     <DecisionDetail d={d} full />
                   </div>
                 ))}
@@ -1062,7 +1086,10 @@ function CaseDetail({ c, onBack, onPrev, onNext, onOpenCase, onOpenHelp }) {
    App
    ===================================================================== */
 export default function App() {
-  const [selected, setSelected] = useState(null);
+  // Which case / help page is open. Only the address changes these (see the
+  // "hashchange" effect below); buttons call goTo() instead of setting them.
+  const [selected, setSelected] = useState(() => readAddress().id);
+  const [helpOpen, setHelpOpen] = useState(() => readAddress().help);
   const [tierFilter, setTierFilter] = useState(null); // null | 0-3
   const [view, setView] = useState("chart"); // "chart" | "logbook"
   // The top bar starts folded away so the islands get the whole screen;
@@ -1082,16 +1109,28 @@ export default function App() {
   const navList = selectedCase && filtered.some((c) => c.id === selectedCase.id) ? filtered : CASES;
   const step = (dir) => {
     const i = navList.findIndex((c) => c.id === selected);
-    setSelected(navList[(i + dir + navList.length) % navList.length].id);
+    goTo(navList[(i + dir + navList.length) % navList.length].id);
   };
 
-  const openCase = (id) => { setHelpOpen(false); setSelected(id); scrollStageTop(); };
+  // Covers our own buttons as well as the browser's Back/Forward and typed links.
+  useEffect(() => {
+    const onAddressChange = () => {
+      const { help, id } = readAddress();
+      setHelpOpen(help);
+      // Help sits on top of whatever was open, so keep the case underneath.
+      if (!help) setSelected(id);
+      scrollStageTop();
+    };
+    window.addEventListener("hashchange", onAddressChange);
+    return () => window.removeEventListener("hashchange", onAddressChange);
+  }, []);
+
+  const openCase = (id) => goTo(id);
   const visibleIds = useMemo(() => new Set(filtered.map((c) => c.id)), [filtered]);
-  const backToGrid = () => { setSelected(null); scrollStageTop(); };
-  // Help sits on top of whatever was open (map or a case); Back returns there.
-  const [helpOpen, setHelpOpen] = useState(false);
-  const openHelp = () => { setHelpOpen(true); setNavOpen(false); scrollStageTop(); };
-  const closeHelp = () => { setHelpOpen(false); scrollStageTop(); };
+  const backToGrid = () => goTo();
+  const openHelp = () => { setNavOpen(false); goTo("help"); };
+  // Back on the help page returns to the case (or map) it was opened from.
+  const closeHelp = () => goTo(selected ?? "");
 
   return (
     <div className="fib-app">
@@ -1343,6 +1382,7 @@ const CSS = `
 .flow-label{font-size:12px;color:var(--muted);margin-bottom:6px;font-weight:600;}
 .decision-block{background:var(--surface);border:1.5px solid var(--hairline);border-radius:12px;padding:14px 16px;}
 .decision-block-title{font-weight:600;font-size:14px;margin-bottom:4px;}
+.decision-block-title .dno{font-family:'JetBrains Mono',ui-monospace,monospace;font-weight:700;font-size:12px;color:var(--muted);margin-right:8px;}
 .decision-block p{margin:0;font-size:13.5px;line-height:1.55;color:var(--muted);}
 
 /* Data blocks */

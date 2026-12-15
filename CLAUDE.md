@@ -211,6 +211,13 @@ Branded "Future Industry in a Box," light/colorful theme (all CSS is in the
   shows the active difficulty filter as a badge) opens it; "Hide" inside the
   bar closes it. While collapsed the bar is `inert`, so its links can't be
   tabbed to. The sea chart's compass sits lower to clear that button.
+- **The open page is in the address** (`readAddress()`/`goTo()` in `App.jsx`):
+  `#/` = map or logbook, `#/FIB-038` = that case, `#/help` = help. So refresh
+  keeps the case open, Back/Forward work, and a case can be linked to. Open a
+  page with `goTo(id)`, never by calling `setSelected` directly; the
+  `hashchange` listener updates the state. Unknown ids fall back to the map.
+- **Decision numbers** ("#1") come from `decision_no` in both the quiz and the
+  Decision lab. Don't type them into the Description in Excel ("D1 – ...").
 - **Home**: a sea chart (`SeaChart`) or a list (`Logbook`) of all cases,
   toggled in the top bar, with a difficulty-tier filter. The sea chart is
   built to scale to 40-50+ cases:
