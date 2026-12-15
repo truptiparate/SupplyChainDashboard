@@ -257,13 +257,25 @@ Branded "Future Industry in a Box," light/colorful theme (all CSS is in the
     picks the one they think scored highest, gets right/wrong feedback with
     every option's score, and can guess again. State is per page visit only.
   - **Decision lab**: every decision from every block as read-only cards.
-  - **The route** (`RouteFlow` + `src/data/flow.js`): a small flow diagram,
-    stops placed in Source → Make → Move → Sell columns by keyword matching
-    on node names, curved animated links, and a 3-step timeline (business as
-    usual → trigger → effect, or problem → solution → results) that colours
-    stops/links as disrupted / under pressure / improved, matched from the
-    narrative text. Node labels may be prefixed "Node 1 –" or "N1 —";
-    `stripNodePrefix()` handles both. Lays out vertically under 600px.
+  - **The route** (`RouteFlow` + `src/data/flow.js`, headed "Follow the
+    flow"): a small flow diagram, stops placed in Source → Make → Move → Sell
+    columns by keyword matching on node names, curved animated links.
+    **Student-paced, no auto-play** (the user found the old 2.2 s Play too
+    fast): Back/Next buttons, ← → keys (the comic reader's page-wide arrow
+    keys skip events the diagram already handled), "Step N of M".
+    Disruption cases have 4 steps: business as usual → what went wrong
+    (trigger) → how it spread (stops turn red one by one along the links,
+    0.7 s apart, `distFrom()` in flow.js, plus a "How it spread" order list)
+    → how they responded (the first block's top-scoring decision, its stops
+    green = "where they acted", the rest "still feeling the effects").
+    That last step is the "Your call" answer, so it shows a spoiler card
+    until the quiz is answered or the student clicks "Show how they
+    responded". Improvement cases keep 3 steps (problem → solution →
+    results). Step text is up to 3 sentences from the workbook ("Effect on
+    supply chain" preferred over the "Affected nodes" list). Stops are
+    matched to the story by keywords, so a few cases light a loosely right
+    set. Node labels may be "Node 1 –", "N1 —" or "Node 1 (Supplier)";
+    `stripNodePrefix()` handles all three. Lays out vertically under 600px.
   - **Case file**: collapsed folds for the narrative, brand/group, scale,
     Normal KPI conditions (deliberately hidden here, not on the route),
     decision impact summary and scored ranking.
