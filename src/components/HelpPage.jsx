@@ -43,8 +43,15 @@ const SECTIONS = [
   { icon: "file", name: "Case file", text: "The full write-up, scores and normal operating conditions, for when you want every detail." },
 ];
 
+const TOWN = [
+  { icon: "play", page: "", name: "Levels", text: "Nine short levels, from \"where does a burger start?\" to a town that survives a storm. Play them in any order." },
+  { icon: "sliders", page: "/free", name: "Free play", text: "Break anything you like, take a protection away or give it back, and see what the town does." },
+  { icon: "screen", page: "/watch", name: "Just watch", text: "The levels play by themselves, slowly enough to read. Handy on a projector in class." },
+  { icon: "layers", page: "/cards", name: "All ideas on one page", text: "The nine ideas with a picture and a real case each. You can print it." },
+];
+
 const TOC = [
-  ["hp-start", "Getting started"], ["hp-map", "Reading the map"], ["hp-case", "Inside a case"],
+  ["hp-start", "Getting started"], ["hp-map", "Reading the map"], ["hp-case", "Inside a case"], ["hp-town", "Chain Town"],
   ["hp-keys", "Keyboard"], ["hp-ai", "About the comics"], ["hp-feedback", "Feedback"],
 ];
 
@@ -54,6 +61,7 @@ const KEYS = [
   [["Esc"], "Zoom back out to all islands"],
   [["←", "→"], "Turn comic panels"],
   [["O"], "Whole comic page at once"],
+  [["Tab", "Enter"], "Chain Town: move between the buttons and choose"],
 ];
 
 export default function HelpPage({ onBack }) {
@@ -149,6 +157,26 @@ export default function HelpPage({ onBack }) {
           </p>
         </section>
 
+        <section id="hp-town" className="hp-sec">
+          <h2>Chain Town, the game</h2>
+          <p className="hp-muted">
+            A small 3D town that shows how a supply chain works. You don't need to know any case, and there are no points and no
+            clock. Each level takes a minute or two: watch what happens, guess what comes next, see it, fix it, and learn its name.
+          </p>
+          <div className="hp-sections">
+            {TOWN.map((s) => (
+              <a key={s.name} className="hp-secrow hp-townrow" href={`#/town${s.page}`}>
+                <span className="hp-secico"><Icon name={s.icon} size={18} /></span>
+                <div><b>{s.name}</b><p>{s.text}</p></div>
+              </a>
+            ))}
+          </div>
+          <p className="hp-muted">
+            <b>Live view</b> turns the town into a glowing map. It shows the digital side of a supply chain, and every level adds one tool to it.
+            Without 3D graphics in your browser, the same town is drawn flat. Sound is off until you switch it on.
+          </p>
+        </section>
+
         <section id="hp-keys" className="hp-sec">
           <h2>Keyboard</h2>
           <div className="hp-keys">
@@ -196,7 +224,7 @@ export default function HelpPage({ onBack }) {
             )}
           </div>
           <p className="hp-muted hp-note">
-            Your map progress (which islands you've opened) is saved in this browser only. There are no accounts, and your progress isn't sent anywhere.
+            Your progress (opened islands and finished Chain Town levels) is saved in this browser only. There are no accounts, and your progress isn't sent anywhere.
           </p>
         </section>
       </div>
@@ -220,6 +248,8 @@ export const HELP_CSS = `
 .hp-step-n{position:absolute;top:14px;right:16px;font-family:'JetBrains Mono',ui-monospace,monospace;font-weight:700;font-size:12px;color:#fff;background:#0E2A3B;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;}
 .hp-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
 .hp-card{background:var(--surface);border:1.5px solid var(--hairline);border-radius:16px;padding:18px;}
+.hp-townrow{color:inherit;text-decoration:none;}
+.hp-townrow:hover b{text-decoration:underline;}
 .hp-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:1.45;}
 .hp-list li{display:grid;grid-template-columns:30px minmax(0,1fr);gap:10px;align-items:center;}
 .hp-ico{width:30px;height:30px;border-radius:9px;background:#E6F6F8;display:grid;place-items:center;color:#0E2A3B;}

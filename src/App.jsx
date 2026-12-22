@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useRef } from "react";
+import React, { useState, useMemo, useEffect, useRef, useCallback, lazy, Suspense } from "react";
 import { CASES, TIERS, overallKey, isImprovement, natureLabel, caseById } from "./data/model.js";
 import { industryStyle } from "./data/industries.js";
 import Icon from "./components/Icon.jsx";
@@ -8,6 +8,11 @@ import HelpPage, { HELP_CSS } from "./components/HelpPage.jsx";
 import { IMPACT } from "./data/impact.js";
 import { buildFlow, flowState, STATE_TXT, RESPONSE_TXT } from "./data/flow.js";
 import { CONCEPTS, pickFact, rememberFact } from "./data/facts.js";
+import { hasGame } from "./town/games/index.js";
+import { lessonForCase } from "./town/lessons.js";
+
+// The 3D game brings three.js with it, so it is only loaded when someone opens it.
+const TownPage = lazy(() => import("./town/TownPage.jsx"));
 
 /* =====================================================================
    Future Industry in a Box — Case Library
@@ -35,13 +40,15 @@ function scrollStageTop() {
      #/            map or logbook
      #/FIB-038     that case
      #/help        help page
+     #/town        Chain Town, the 3D game (#/town/<page>: see TownPage.jsx)
    The part after "#" never reaches the server, so this needs no routing
    library or server setup and also works in the single-file build. */
 function readAddress() {
   const page = window.location.hash.replace(/^#\/?/, "").toLowerCase();
-  if (page === "help") return { help: true, id: null };
+  if (page === "help") return { help: true, town: null, id: null };
+  if (page === "town" || page.startsWith("town/")) return { help: false, town: page.slice(5), id: null };
   // An id that doesn't exist (typo, old link) falls back to the map.
-  return { help: false, id: CASES.find((c) => c.id.toLowerCase() === page)?.id ?? null };
+  return { help: false, town: null, id: CASES.find((c) => c.id.toLowerCase() === page)?.id ?? null };
 }
 function goTo(page = "") {
   window.location.hash = `/${page}`;
@@ -583,6 +590,9 @@ function DetailHero({ c, onBack }) {
   const style = industryStyle(c);
   const tier = TIERS[c.tier];
   const improvement = isImprovement(c);
+  // the case's own game, or the level of Chain Town that teaches its idea
+  const lesson = !hasGame(c.id) && lessonForCase(c.id);
+  const play = hasGame(c.id) ? c.id : lesson?.id;
   return (
     <div className="hero-sea">
       <div className="hero-inner">
@@ -606,6 +616,11 @@ function DetailHero({ c, onBack }) {
             </div>
             <h1 className="hero-title">{c.name}</h1>
             <p className="hero-sub">{hookOf(c)}</p>
+            {play && (
+              <button className="hero-play" onClick={() => goTo(`town/${play}`)}>
+                <Icon name="play" size={14} /> <span>{lesson ? <>Play this idea: <b>{lesson.name.term}</b></> : <b>Play this case</b>}</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -1165,11 +1180,14 @@ export default function App() {
   // "hashchange" effect below); buttons call goTo() instead of setting them.
   const [selected, setSelected] = useState(() => readAddress().id);
   const [helpOpen, setHelpOpen] = useState(() => readAddress().help);
+  const [townPage, setTownPage] = useState(() => readAddress().town); // null = not in the game
+  const townOpen = townPage !== null;
   const [tierFilter, setTierFilter] = useState(null); // null | 0-3
   const [view, setView] = useState("chart"); // "chart" | "logbook"
   // The top bar starts folded away so the islands get the whole screen;
   // the floating "Menu" button opens it, "Hide" inside the bar closes it.
   const [navOpen, setNavOpen] = useState(false);
+  const barOpen = navOpen && !townOpen; // the game has its own bar
   // The map's fact card shrinks to a small pill (so it never permanently
   // hides a port); tapping the pill brings it back with a new fact.
   const [mapFactMin, setMapFactMin] = useState(false);
@@ -1190,8 +1208,9 @@ export default function App() {
   // Covers our own buttons as well as the browser's Back/Forward and typed links.
   useEffect(() => {
     const onAddressChange = () => {
-      const { help, id } = readAddress();
+      const { help, town, id } = readAddress();
       setHelpOpen(help);
+      setTownPage(town);
       // Help sits on top of whatever was open, so keep the case underneath.
       if (!help) setSelected(id);
       scrollStageTop();
@@ -1202,8 +1221,9 @@ export default function App() {
 
   const openCase = (id) => goTo(id);
   const visibleIds = useMemo(() => new Set(filtered.map((c) => c.id)), [filtered]);
-  const backToGrid = () => goTo();
+  const backToGrid = useCallback(() => goTo(), []);
   const openHelp = () => { setNavOpen(false); goTo("help"); };
+  const openTown = useCallback((page = "") => { setNavOpen(false); goTo(page ? `town/${page}` : "town"); }, []);
   // Back on the help page returns to the case (or map) it was opened from.
   const closeHelp = () => goTo(selected ?? "");
 
@@ -1211,7 +1231,8 @@ export default function App() {
     <div className="fib-app">
       <style>{CSS + HELP_CSS}</style>
 
-      {!navOpen && (
+      {/* The game has its own bar with a way back, so it gets the whole screen. */}
+      {!navOpen && !townOpen && (
         <button className="nav-open-btn" onClick={() => setNavOpen(true)} aria-expanded="false" aria-controls="topbar">
           <Icon name="menu" size={16} /> Menu
           {!selectedCase && tierFilter != null && (
@@ -1222,9 +1243,9 @@ export default function App() {
 
       <div
         id="topbar"
-        className={`topbar-wrap ${navOpen ? "open" : "collapsed"}`}
-        aria-hidden={!navOpen}
-        {...(navOpen ? {} : { inert: "" })}
+        className={`topbar-wrap ${barOpen ? "open" : "collapsed"}`}
+        aria-hidden={!barOpen}
+        {...(barOpen ? {} : { inert: "" })}
       >
         <div className="topbar-fold">
         <div className="topbar">
@@ -1234,6 +1255,7 @@ export default function App() {
           </div>
           <div className="topbar-right">
             <nav className="topnav">
+              <a href="#/town" onClick={(e) => { e.preventDefault(); openTown(); }}>Play</a>
               <a href="#" onClick={(e) => { e.preventDefault(); openHelp(); }} aria-current={helpOpen ? "page" : undefined}>Help</a>
               <span className="help-wrap">
                 <a href={MOODLE_URL} target="_blank" rel="noopener noreferrer" aria-describedby="about-hi-tip">About us</a>
@@ -1286,8 +1308,12 @@ export default function App() {
       <main className="main-stage">
         {/* The sea chart stays mounted (just hidden) while a case is open, so
             going back is instant instead of redrawing the whole map. */}
-        {view === "chart" && <SeaChart cases={CASES} visibleIds={visibleIds} onOpen={openCase} hidden={!!selectedCase || helpOpen} />}
-        {helpOpen ? (
+        {view === "chart" && <SeaChart cases={CASES} visibleIds={visibleIds} onOpen={openCase} hidden={!!selectedCase || helpOpen || townOpen} />}
+        {townOpen ? (
+          <Suspense fallback={<p className="town-loading">Building the town…</p>}>
+            <TownPage page={townPage} go={openTown} onBack={backToGrid} onOpenCase={openCase} />
+          </Suspense>
+        ) : helpOpen ? (
           <HelpPage onBack={closeHelp} />
         ) : selectedCase ? (
           <CaseDetail
@@ -1301,6 +1327,9 @@ export default function App() {
           />
         ) : view === "chart" ? (
           <>
+            <button className="town-btn" onClick={() => openTown()}>
+              <Icon name="play" size={16} /> Play Chain Town
+            </button>
             {mapFactMin ? (
               <button className="fact-pill" onClick={() => setMapFactMin(false)} aria-label="Show a supply chain fact">
                 <Icon name="bulb" size={15} /> Did you know?
@@ -1449,6 +1478,9 @@ const CSS = `
 .tag.dis{background:var(--disruption-tint);color:#B8452F;}
 .tag.imp{background:var(--improvement-tint);color:#1F6E63;}
 .hero-title{font-size:clamp(20px,2.6vw,28px);line-height:1.2;margin:0;letter-spacing:-0.01em;}
+.hero-play{display:inline-flex;align-items:center;gap:8px;margin-top:12px;padding:9px 16px;border:none;border-radius:999px;background:#FFC83D;color:#0E2A3B;font-size:14px;font-weight:600;text-align:left;cursor:pointer;}
+.hero-play:hover{background:#FFD868;}
+.hero-play:focus-visible{outline:3px solid #0E2A3B;outline-offset:2px;}
 .hero-sub{font-size:14px;color:var(--muted);margin:6px 0 0;line-height:1.5;max-width:72ch;}
 
 
@@ -1768,6 +1800,10 @@ details.file summary{cursor:pointer;padding:14px 16px;font-weight:700;font-famil
 .detail-fact{padding-top:34px;padding-bottom:0;}
 .fact-pill{position:absolute;left:16px;bottom:16px;z-index:20;display:inline-flex;align-items:center;gap:7px;background:#FFF1C7;color:#7A5400;border:none;border-radius:999px;padding:9px 14px;font-size:13px;font-weight:700;cursor:pointer;box-shadow:0 6px 20px rgba(14,42,59,.3);transition:transform .15s ease;}
 .fact-pill:hover{transform:translateY(-1px);}
+.town-btn{position:absolute;right:16px;bottom:16px;z-index:20;display:inline-flex;align-items:center;gap:9px;background:#FFC83D;color:#0E2A3B;border:none;border-radius:999px;padding:14px 22px;font-size:16px;font-weight:700;cursor:pointer;box-shadow:0 8px 24px rgba(14,42,59,.35);transition:transform .15s ease,background .15s ease;}
+.town-btn:hover{transform:translateY(-2px);background:#FFD868;}
+.town-btn:focus-visible{outline:3px solid #FFFFFF;outline-offset:3px;}
+.town-loading{position:absolute;inset:0;display:grid;place-items:center;margin:0;background:#BFE9EC;font-size:18px;font-weight:600;}
 .fact-pill:focus-visible{outline:3px solid #0E2A3B;outline-offset:2px;}
 @keyframes factIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.fact-float,.fact-body{animation:none;}}

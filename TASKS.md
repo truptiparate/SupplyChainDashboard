@@ -6,7 +6,7 @@ whenever a task is finished or a new one is agreed: move rows from
 the bottom of the right table. IDs are never reused: done tasks are `T##`,
 open items are `O##`.
 
-Last updated: 2026-12-11
+Last updated: 2026-12-21
 
 ## Done
 
@@ -46,6 +46,13 @@ Last updated: 2026-12-11
 | T32 | Make "Follow the flow" easier to follow | No more auto-play: students step with Back/Next or ← →, with "Step N of M". On "How it spread", stops turn red one by one along the links and a "How it spread" list shows the order. New 4th step "How they responded" shows the top-scoring decision and where it acted, behind a spoiler card until the quiz is answered. Step text now up to 3 full sentences. Also fixed "Node 1 (Supplier)" labels showing as "Node 1" (FIB-023). Checked all 41 cases in the browser. | Case page | branch `claude/route-walkthrough` | 2026-12-15 |
 | T33 | Reorder the case page sections | Now Comic → The damage in numbers → Follow the flow → Alarm! What do you do first? → Decision lab → Case file (top section nav and Help page match). The route's spoiler card now says the quiz is below. | Case page | branch `claude/route-walkthrough` | 2026-12-15 |
 | T34 | Section links match the headings | The sticky links at the top of a case page now use the section headings ("The damage in numbers", "Follow the flow", "Alarm! What do you do first?"; improvement cases "The payoff in numbers", "Which move would you back?"), from one shared list. The Help page uses the same names. | Case page | branch `claude/route-walkthrough` | 2026-12-15 |
+| T60 | Chain Town, level "One road, one problem" | New 3D game at `#/town` (three.js, code in `src/town/`), replacing the unmerged board game, which stays in `backup/board-game`. First level, about a single point of failure (FIB-007): Watch → Guess → See → Fix → Name it, with picture answers and no numbers. "Play Chain Town" button on the map and "Play" in the top bar. Checks: `node scripts/town-check.mjs`. | Game | branch `feature/dashboard-scalable-ui` | 2026-12-21 |
+| T61 | Chain Town: all nine levels and the level map | One new idea per level, and every fix stays in the town: supply chain (FIB-007), single point of failure (FIB-007), two suppliers (FIB-001), buffer stock (FIB-009), bullwhip effect (FIB-010), chokepoint (FIB-018), traceability (FIB-041), stock visibility (FIB-002), and a storm that tests everything (FIB-005). Finished levels get a tick. (was O61) | Game | branch `feature/dashboard-scalable-ui` | 2026-12-21 |
+| T62 | Chain Town: live view and free play | "Live view" shows the town as a glowing map with one digital tool per level, e.g. supplier alert, shared sales, batch codes. Free play: cause any of eight troubles, take any protection away, and see what happens. (was O62) | Game | branch `feature/dashboard-scalable-ui` | 2026-12-21 |
+| T63 | Chain Town: teaching around the game | "Just watch" plays all levels by itself for a projector, a printable page with the nine ideas, a "Play this idea" button on the eight case pages the game uses, and a Help section. (was O63) | Game | branch `feature/dashboard-scalable-ui` | 2026-12-21 |
+| T64 | Chain Town works on phones and without 3D | Phone layout, keyboard only, reduced motion, optional sound (off at first), and a drawn town where the browser has no WebGL. (was O64) | Game | branch `feature/dashboard-scalable-ui` | 2026-12-21 |
+| T65 | Chain Town: one engine for any product | Roads, look, buildings and products come from small lists, so a game about a case is one content file. The nine burger levels behave exactly as before (compared step by step). | Game | branch `feature/dashboard-scalable-ui` | 2026-12-21 |
+| T66 | Chain Town: trial of four case games | Avocados (FIB-012, second region), phone batteries (FIB-014, test and find the bad box), cobalt (FIB-028, look behind the supplier, calm), freight train (FIB-021, early sensor, calm). "Play this case" on their pages. Waiting for feedback before the rest. | Game | branch `feature/dashboard-scalable-ui` | 2026-12-21 |
 
 ## Backlog
 
@@ -63,3 +70,6 @@ Last updated: 2026-12-11
 | O10 | Fix the FIB-026 "Cost" KPI in the workbook | FIB-026 is Nestlé and cocoa, but its Cost KPI says "Historical cobalt price…" — likely a copy-paste slip (the figures look like cocoa prices). Not used on the Impact tiles. | Data | To do | Low | Fix in `data/source2.xlsx`, then `npm run extract` |
 | O11 | Impact summary rows missing for FIB-022..041 | The extractor reports two decisions per new case with no matching impact-summary row (e.g. FIB-035: decisions 9 and 11). | Data | To do | Low | Check the sheets, then `npm run extract` |
 | O12 | Per-stop "why" captions on the route | Show a short reason next to each stop as it changes. Automatic for ~15 cases whose "Affected nodes" text names a reason per stop; the other ~24 need a hand-written `route.js` (like `impact.js`) or the workbook rewritten in the "Node 1 – …: reason" style. Not part of this round (the user picked steps, spreading and the response step). | Case page | Backlog | Medium | Decide hand-written file vs. workbook |
+| O60 | Chain Town: Kenney 3D models | Optional: the game is finished with models built in code. The kits must be downloaded in a browser (kenney.nl blocks automated access); about 25 models would go into `public/town/models/`. | Game | Waiting on download | Low | Decide if still wanted |
+| O65 | Chain Town: try it with students | Let 2-3 students who don't know the cases play levels 1-3 and note where they get stuck. Also try it on a real phone (so far only phone-sized windows in Chrome). | Game | To do | High | Before using it in class |
+| O66 | Chain Town: games for the other 36 cases | In three rounds of twelve, then a page with all games. Starts after the user has played the trial (T66). | Game | To do | High | Copy a file in `src/town/games/`, run `node scripts/town-check.mjs` |

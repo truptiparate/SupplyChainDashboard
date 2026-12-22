@@ -1,0 +1,66 @@
+export default {
+  id: "FIB-014", way: "check", map: "valley", world: "tech",
+  goods: { raw: "battery", box: "phoneBox" },
+  names: { source: "Battery maker", source2: "New maker", maker: "Phone factory", idle: "No batteries", halt: "Stopped", bad: "Too hot!" },
+  title: "The new batteries",
+  watch: [
+    { focus: "maker", text: "This factory puts a battery into every phone." },
+    { focus: "ill", event: "sick", text: "Some phones get very hot. Their batteries are faulty." },
+    { focus: "west", event: "swap", text: "So the factory quickly changes to a new battery maker." },
+    { focus: "maker", text: "It is in a hurry. Nobody tests the new batteries in the phone." },
+  ],
+  ask: {
+    text: "What can happen to the new phones?",
+    answer: "hot",
+    options: [
+      { id: "fast", art: "goodsFast", text: "They charge much faster" },
+      { id: "good", art: "goodsGood", text: "They are safe for sure" },
+      { id: "hot", art: "goodsHot", text: "They get hot too" },
+    ],
+  },
+  see: {
+    event: "ill",
+    until: "shopsEmpty",
+    waiting: "The new phones are in the shops.",
+    beats: [{ focus: "shops", right: "Yes, they get hot too. All phones have to go back.", other: "Look: they get hot too. All phones have to go back." }],
+  },
+  fix: {
+    focus: "build",
+    text: "Where should new phones be tested?",
+    answer: "check",
+    options: [
+      { id: "door", spot: "shopDoor", text: "After people have bought them" },
+      { id: "check", spot: "plotStation", text: "Before they leave the factory" },
+    ],
+    seen: { door: "Then a hot phone is already in someone's pocket." },
+    build: "station",
+    working: "Every box goes through a test now.",
+    until: "shopsStocked",
+    done: "Only tested phones reach the shops.",
+  },
+  find: {
+    focus: "station",
+    text: "Which phone must not leave?",
+    hint: "One box looks different.",
+    answer: "right",
+    options: [
+      { id: "left", spot: "belt0", text: "Left" },
+      { id: "middle", spot: "belt1", text: "Middle" },
+      { id: "right", spot: "belt2", text: "Right" },
+    ],
+    seen: { left: "This one is fine. One of the others bulges.", middle: "This one is fine. One of the others bulges." },
+    done: "Found! It lands in the red bin and not in a shop.",
+  },
+  name: { term: "Supplier qualification", line: "Test what a new supplier makes before you use it." },
+  real: {
+    who: "Samsung, 2016",
+    story: "The Galaxy Note 7 could catch fire, so Samsung called back 2.5 million phones. It changed to another battery maker without testing its batteries fully in this phone.",
+    after: "They caught fire too, and Samsung stopped the phone for good. Later phones had to pass 8 battery checks.",
+    proof: [
+      "Samsung recalled 2.5 million Note 7 units globally.",
+      "Samsung switches to ATL and starts making the Note 7 again, without enough time to fully test the ATL batteries inside this phone.",
+      "The replacement Note 7 units (with ATL batteries) ALSO caught fire",
+      "Samsung introduces 8 checks for all future batteries",
+    ],
+  },
+};

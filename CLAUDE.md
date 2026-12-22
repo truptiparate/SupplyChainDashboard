@@ -319,6 +319,47 @@ Branded "Future Industry in a Box," light/colorful theme (all CSS is in the
   perfectly reliable in every metric context (e.g. "High" is good for Quality
   but bad for Cost).
 
+- **Chain Town** (`#/town`, code in `src/town/`, loaded lazily because it brings
+  three.js): a 3D toy town that teaches how a supply chain works to students who
+  know none of the cases. Nine levels, one idea each, in five steps: Watch →
+  Guess → See → Fix → Name it. Every fix stays, so the town grows. Addresses:
+  `#/town` (levels), `#/town/<level id>`, `#/town/free` (break and protect
+  anything), `#/town/watch` (plays itself, for a projector), `#/town/cards` (the
+  nine ideas, printable).
+  - `lessons.js` = every word and answer (hand-written). Rules: no digits in
+    questions or captions, no scores, no case knowledge needed, questions up to
+    12 words, never say "wrong", the real case comes last, and each claim has its
+    workbook sentence in `proof`.
+  - `sim.js` = how goods flow (pure, no random numbers). `has` = what is built,
+    `broke` = what is wrong; `events.js` turns an event word from a lesson into
+    those switches. `lessonFlow.js` = the steps (pure reducer).
+  - `scene/layout.js` and `views.js` = where things stand and what the camera
+    shows, shared by `TownScene.js` (three.js; all models are built in code in
+    `models.js`) and `FlatTown.js` (a 2D drawing, used without WebGL). Both have
+    the same methods, so a new one has to be added to both.
+  - Pages: `TownPage.jsx` (which page), `Level.jsx`, `FreePlay.jsx`, `Menu.jsx`,
+    `Cards.jsx`; `useTown.jsx` puts the town and its labels on the page.
+    `ControlTower.jsx` is the list in the "Live view" (one digital tool per level).
+  - `pics/*.webp` = the level pictures, taken from the scene. Retake one if its
+    level looks different.
+  - **One game per case** (`#/town/FIB-012`, "Play this case" button on the case page):
+    `games/FIB-0xx.js` holds only words and wishes: a `way` to play, a `map` (roads), a
+    `world` (look), `goods` (products) and the texts, in the same shape as a level. Steps,
+    town and checks are shared, so a new game is one file plus its line in `games/index.js`
+    (the header there explains the fields); a new product goes in `scene/goods.js`, a new look
+    in `scene/worlds.js`. So far a trial of four: 012, 014, 021, 028. `scene/look.js`
+    resolves a game (or the burger town, if there is none) for the scene; `scene/props.js`
+    has the extras of the newer ways (test belt, fog and mines, barrier, sensor lamp).
+    Names in `sim.js` are neutral for this reason: `source`, `maker`, `part`, `halt`, `bad`.
+    `calm: true` is for serious cases: no confetti, cheering or shaking, and the harm is
+    never shown or mentioned before the real story.
+  - A case named in `lessons.js` and without its own game gets a "Play this idea" button by itself
+    (`lessonForCase`). Finished levels and the sound setting are kept in
+    `localStorage` (`progress.js`).
+  - Run `node scripts/town-check.mjs` after any change there: it checks the wording
+    and proofs, and proves for every level that the damage comes without the fix
+    and goes away with it.
+
 ## Task log
 
 `TASKS.md` is the running record of what's been built and what's in the
